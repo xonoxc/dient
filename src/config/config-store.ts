@@ -15,6 +15,7 @@ import {
 } from "@/domain"
 import type { Connection, Database, Engine as EngineType, Project } from "@/domain"
 import { runMigrations } from "@/config/migrations"
+import { sealIfEnabled } from "@/config/secrets"
 import { describeError } from "@/errors/describe"
 
 /**
@@ -52,6 +53,8 @@ export interface CreateConnectionInput {
   readonly filename?: string
   readonly defaultDatabase?: string
   readonly tls?: boolean
+  readonly readOnly?: boolean
+  readonly queryTimeoutMs?: number
 }
 
 export interface UpdateConnectionInput {
@@ -62,6 +65,16 @@ export interface UpdateConnectionInput {
   readonly filename?: string
   readonly defaultDatabase?: string
   readonly tls?: boolean
+  readonly readOnly?: boolean
+  readonly queryTimeoutMs?: number
+}
+
+export interface QueryHistoryEntry {
+  readonly id: number
+  readonly connectionId: ConnectionId
+  readonly sql: string
+  readonly executedAt: string
+  readonly durationMs: number | null
 }
 
 export interface ConfigStoreService {
@@ -82,6 +95,22 @@ export interface ConfigStoreService {
   readonly findConnection: (
     id: ConnectionId
   ) => Effect.Effect<{ readonly connection: Connection; readonly database: Database }, ConfigError>
+
+  /** Most recent first; `limit` defaults to 50. */
+  readonly listQueryHistory: (
+    connectionId: ConnectionId,
+    limit?: number
+  ) => Effect.Effect<ReadonlyArray<QueryHistoryEntry>, ConfigError>
+  readonly appendQueryHistory: (
+    connectionId: ConnectionId,
+    sql: string,
+    durationMs?: number
+  ) => Effect.Effect<void, ConfigError>
+  readonly clearQueryHistory: (connectionId: ConnectionId) => Effect.Effect<void, ConfigError>
+
+  readonly getSetting: (key: string) => Effect.Effect<string | undefined, ConfigError>
+  readonly setSetting: (key: string, value: string) => Effect.Effect<void, ConfigError>
+  readonly deleteSetting: (key: string) => Effect.Effect<void, ConfigError>
 }
 
 export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreService>()("ConfigStore") {}
@@ -139,10 +168,20 @@ const onError = <A>(effect: Effect.Effect<A, unknown>): Effect.Effect<A, ConfigE
 
 const decodeProject = decodeRow(ProjectSchema)
 const decodeDatabase = decodeRow(DatabaseSchema)
-/* SQLite has no boolean type and returns tls as 0/1; fold it before decode. */
+/* SQLite has no boolean type and returns flags as 0/1; fold them before decode. */
 const decodeConnection = (row: Record<string, unknown>): Connection => {
-  const tls = row.tls === 1 || row.tls === true ? true : row.tls === 0 || row.tls === false ? false : row.tls
-  return decodeRow(ConnectionSchema)({ ...row, tls })
+  const bool = (value: unknown): unknown =>
+    value === 1 || value === true ? true : value === 0 || value === false ? false : value
+  return decodeRow(ConnectionSchema)({ ...row, tls: bool(row.tls), readOnly: bool(row.readOnly) })
+}
+
+/* Passwords are sealed at write time when DIENT_MASTER_PASSPHRASE is set; an
+   already-sealed value is passed through, so editing a connection twice does
+   not double-encrypt it. */
+const connectionFields = (input: Record<string, unknown>): Record<string, unknown> => {
+  const fields = compact(input)
+  if (typeof fields.password === "string") fields.password = sealIfEnabled(fields.password)
+  return fields
 }
 
 const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => ({
@@ -223,8 +262,11 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
     onError(
       Effect.gen(function* () {
         const id = yield* newId<ConnectionId>()
-        const fields: Record<string, unknown> = { id, ...input }
-        yield* sql`INSERT INTO connections ${sql.insert(compact(fields))}`
+        const fields: Record<string, unknown> = {
+          id,
+          ...connectionFields(input as unknown as Record<string, unknown>),
+        }
+        yield* sql`INSERT INTO connections ${sql.insert(fields)}`
         return decodeConnection(fields)
       })
     ),
@@ -233,7 +275,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
     onError(
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls FROM connections WHERE database_id = ${databaseId}`
+          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls, read_only, query_timeout_ms FROM connections WHERE database_id = ${databaseId}`
         return rows.map(decodeConnection)
       })
     ),
@@ -241,11 +283,12 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
   updateConnection: (id, input) =>
     onError(
       Effect.gen(function* () {
-        if (Object.keys(input).length > 0) {
-          yield* sql`UPDATE connections SET ${sql.update(compact(input as Record<string, unknown>))} WHERE id = ${id}`
+        const fields = connectionFields(input as Record<string, unknown>)
+        if (Object.keys(fields).length > 0) {
+          yield* sql`UPDATE connections SET ${sql.update(fields)} WHERE id = ${id}`
         }
         const rows =
-          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls FROM connections WHERE id = ${id}`
+          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls, read_only, query_timeout_ms FROM connections WHERE id = ${id}`
         return decodeConnection(rows[0]!)
       })
     ),
@@ -265,6 +308,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
            own id/database_id, and transformResultNames camelCases them. */
         const rows = yield* sql`
           SELECT c.id, c.database_id, c.host, c.port, c.user, c.password, c.filename, c.default_database, c.tls,
+                 c.read_only, c.query_timeout_ms,
                  d.id AS db_id, d.project_id AS db_project_id, d.name AS db_name, d.engine AS db_engine
           FROM connections c JOIN databases d ON d.id = c.database_id
           WHERE c.id = ${id}
@@ -278,4 +322,62 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
         }
       })
     ),
+
+  listQueryHistory: (connectionId, limit = 50) =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`
+          SELECT id, connection_id, sql, executed_at, duration_ms
+          FROM query_history
+          WHERE connection_id = ${connectionId}
+          ORDER BY id DESC
+          LIMIT ${limit}
+        `
+        return rows.map(row => ({
+          id: row.id as number,
+          connectionId: row.connectionId as ConnectionId,
+          sql: row.sql as string,
+          executedAt: row.executedAt as string,
+          durationMs: (row.durationMs as number | null | undefined) ?? null,
+        }))
+      })
+    ),
+
+  appendQueryHistory: (connectionId, text, durationMs) =>
+    onError(
+      Effect.gen(function* () {
+        /* Keep the history bounded per connection: a long session should not
+           grow the config database without limit. */
+        yield* sql`INSERT INTO query_history ${sql.insert({
+          connectionId,
+          sql: text,
+          executedAt: new Date().toISOString(),
+          durationMs: durationMs ?? null,
+        })}`
+        yield* sql`
+          DELETE FROM query_history
+          WHERE connection_id = ${connectionId}
+            AND id NOT IN (
+              SELECT id FROM query_history WHERE connection_id = ${connectionId} ORDER BY id DESC LIMIT 200
+            )
+        `
+      })
+    ),
+
+  clearQueryHistory: connectionId =>
+    onError(sql`DELETE FROM query_history WHERE connection_id = ${connectionId}`),
+
+  getSetting: key =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT value FROM settings WHERE key = ${key}`
+        return rows[0]?.value as string | undefined
+      })
+    ),
+
+  setSetting: (key, value) =>
+    onError(sql`INSERT INTO settings ${sql.insert({ key, value })} ON CONFLICT(key) DO UPDATE SET value = excluded.value`),
+
+  deleteSetting: key =>
+    onError(sql`DELETE FROM settings WHERE key = ${key}`),
 })

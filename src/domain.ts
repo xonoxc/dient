@@ -66,6 +66,10 @@ export const ConnectionSchema = S.Struct({
   defaultDatabase: S.optional(S.String),
   /** TLS for Redis or RabbitMQ management; ignored by the SQL engines. */
   tls: S.optional(S.Boolean),
+  /** Refuse writes and destructive commands on this connection. */
+  readOnly: S.optional(S.Boolean),
+  /** Cancel statements that run longer than this on this connection. */
+  queryTimeoutMs: S.optional(S.Number),
 })
 export type Connection = S.Schema.Type<typeof ConnectionSchema>
 

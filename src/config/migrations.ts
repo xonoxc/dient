@@ -61,6 +61,39 @@ export const migrations: ReadonlyArray<Migration> = [
     name: "add-redis-tls",
     up: sql => sql`ALTER TABLE connections ADD COLUMN tls INTEGER`,
   },
+  {
+    id: 3,
+    name: "add-connection-guards",
+    up: sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE connections ADD COLUMN read_only INTEGER`
+        yield* sql`ALTER TABLE connections ADD COLUMN query_timeout_ms INTEGER`
+      }),
+  },
+  {
+    id: 4,
+    name: "create-query-history",
+    up: sql =>
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE IF NOT EXISTS query_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+          sql TEXT NOT NULL,
+          executed_at TEXT NOT NULL,
+          duration_ms INTEGER
+        )`
+        yield* sql`CREATE INDEX IF NOT EXISTS query_history_connection ON query_history(connection_id, id DESC)`
+      }),
+  },
+  {
+    id: 5,
+    name: "create-settings",
+    up: sql =>
+      sql`CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )`,
+  },
 ]
 
 /**

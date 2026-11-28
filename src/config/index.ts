@@ -10,4 +10,5 @@ export type {
   UpdateDatabaseInput,
   CreateConnectionInput,
   UpdateConnectionInput,
+  QueryHistoryEntry,
 } from "@/config/config-store"
