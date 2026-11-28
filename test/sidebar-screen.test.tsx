@@ -233,26 +233,35 @@ describe("sidebar tree", () => {
     }
   })
 
-  test("the sidebar divider is mixed at 80% into the background", async () => {
+  test("the focused pane border is accent and the inactive one is nearly invisible", async () => {
     const services = await resolveTestServices(freshConfigFile())
     await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: "data.db" })
     const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
     try {
-      const spans = setup
-        .captureSpans()
-        .lines.flatMap(line => line.spans)
-      // The sidebar now has a bordered box wrapper, which adds its own │ borders.
-      // The internal SidebarDivider uses the mixed color (80% border into bg).
-      // Find the divider with the mixed gray color (~102,102,102).
-      const matching = spans.filter(span => span.text === "│" && span.fg.toInts()[0] === 102)
-      expect(matching.length).toBeGreaterThan(0)
-      const divider = matching[0]
-
       const colors = makeTheme("dark").colors
-      const bg = colors.bg.toInts()
-      const border = colors.border.toInts()
-      const mix = (channel: number): number => Math.round(bg[channel]! + (border[channel]! - bg[channel]!) * 0.8)
-      expect(divider!.fg.toInts()).toEqual([mix(0), mix(1), mix(2), 255])
+      /* The top border of the sidebar is the line carrying its title. Its
+         first span is the corner/rule; when the title and rule share a colour
+         the renderer merges them into one span, so `startsWith("╭")` still
+         finds it either way. */
+      const sidebarBorder = () =>
+        setup
+          .captureSpans()
+          .lines.find(line => line.spans.some(span => span.text.includes("1 projects")))
+          ?.spans.find(span => span.text.startsWith("╭"))
+
+      /* The sidebar owns focus on launch, so its border is the accent colour. */
+      const focused = sidebarBorder()
+      expect(focused).toBeDefined()
+      expect(focused!.fg.toInts()).toEqual(colors.accent.toInts())
+
+      /* `2` hands focus to the data pane; the sidebar border falls back to the
+         grid colour, which is blended almost into the background. */
+      await pressKeys(setup, ["2"])
+      await setup.waitForFrame(f => f.includes("1 projects"))
+      const blurred = sidebarBorder()
+      expect(blurred).toBeDefined()
+      expect(blurred!.fg.toInts()).toEqual(colors.grid.toInts())
+      expect(blurred!.fg.toInts()).not.toEqual(colors.accent.toInts())
     } finally {
       setup.renderer.destroy()
     }

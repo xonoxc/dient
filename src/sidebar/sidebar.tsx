@@ -4,7 +4,6 @@
  * state — selection lives in `useSidebar`, statuses come from the explorer — so
  * this stays a pure view that is trivial to snapshot.
  */
-import { RGBA } from "@opentui/core"
 import { useTheme } from "@/theme-context"
 import type { ConnectionId, Engine } from "@/domain"
 import type { SidebarNode } from "@/sidebar/use-sidebar"
@@ -51,26 +50,6 @@ const engineBadgeWidth = (badge: EngineBadge | undefined): number => (badge ? EN
 const INDENT_STEP = " "
 /** Prefix before a leaf label: the expand glyph and a space. */
 const GLYPH = "▸ "
-/** The divider is structural but mixed 80% into the background, so it
-    separates without drawing a hard line against the terminal. */
-const DIVIDER_ALPHA = 0.8
-
-function SidebarDivider() {
-  const c = useTheme().colors
-  /* Text foregrounds are painted opaque, so alpha cannot be handed to the
-     renderer: bake the 80% mix against the terminal background instead. */
-  const divider = RGBA.fromValues(
-    c.bg.r + (c.border.r - c.bg.r) * DIVIDER_ALPHA,
-    c.bg.g + (c.border.g - c.bg.g) * DIVIDER_ALPHA,
-    c.bg.b + (c.border.b - c.bg.b) * DIVIDER_ALPHA
-  )
-  return (
-    <box width={1} height="100%">
-      <text fg={divider}>{"│\n".repeat(100)}</text>
-    </box>
-  )
-}
-
 function EngineBadgeText({ badge }: { readonly badge?: EngineBadge }) {
   const theme = useTheme()
   if (!badge) return null
@@ -93,7 +72,6 @@ export function Sidebar(props: SidebarProps) {
           <text fg={c.textMuted}>no projects yet</text>
           <text fg={c.textMuted}>open settings to add one</text>
         </box>
-        <SidebarDivider />
       </box>
     )
   }
@@ -109,7 +87,6 @@ export function Sidebar(props: SidebarProps) {
           <SidebarRow key={node.id} node={node} index={index} {...props} />
         ))}
       </box>
-      <SidebarDivider />
     </box>
   )
 }
