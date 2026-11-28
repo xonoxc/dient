@@ -124,11 +124,28 @@ describe("finder", () => {
          appear, while the sibling is listed but not selected. */
       await setup.waitForFrame(f => f.includes("▶") && f.includes("users") && f.includes("orders"))
       const landed = setup.captureCharFrame()
-      /* The sidebar is the pane left of the divider; the data pane shares each
-         terminal row, so isolate the left column before scanning. */
-      const sidebarLines = landed.split("\n").map(line => line.split("│")[0] ?? "")
-      const sampleLine = sidebarLines.find(line => line.includes("sample") && line.includes("SQLite"))
-      const otherLine = sidebarLines.find(line => line.includes("other") && line.includes("SQLite"))
+      // Sidebar is now wrapped in a bordered box. Extract content from within.
+      const frameLines = landed.split("\n")
+      let inSidebar = false
+      const sidebarContentLines: string[] = []
+      for (const line of frameLines) {
+        if (line.includes("╭─ 1 projects")) {
+          inSidebar = true
+          continue
+        }
+        if (inSidebar && line.startsWith(" ╰")) {
+          break
+        }
+        if (inSidebar) {
+          const parts = line.split("│")
+          if (parts.length >= 3) {
+            sidebarContentLines.push(parts[1] ?? "")
+          }
+        }
+      }
+
+      const sampleLine = sidebarContentLines.find(line => line.includes("sample") && line.includes("SQLite"))
+      const otherLine = sidebarContentLines.find(line => line.includes("other") && line.includes("SQLite"))
       expect(sampleLine).toBeDefined()
       expect(otherLine).toBeDefined()
       expect(sampleLine!).toContain("▶")

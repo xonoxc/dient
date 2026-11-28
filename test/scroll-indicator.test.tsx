@@ -112,6 +112,28 @@ function narrowOrdersFile(): string {
   return path
 }
 
+async function openTableWide(filename: string) {
+  const services = await resolveTestServices(freshConfigFile())
+  await seedProject(services.store, {
+    name: "demo",
+    database: "main",
+    engine: "sqlite",
+    filename,
+  })
+
+  const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />, {
+    width: 120,
+    height: 26,
+  })
+  await pressKeys(setup, ["RETURN"])
+  await setup.waitForFrame(f => f.includes("▾ demo"))
+  await pressKeys(setup, ["j", "RETURN"])
+  await setup.waitForFrame(f => f.includes("ORDERS"))
+  await settle()
+
+  return setup
+}
+
 async function openTable(filename: string) {
   const services = await resolveTestServices(freshConfigFile())
   await seedProject(services.store, {
@@ -137,7 +159,8 @@ describe("horizontal scroll indicator", () => {
      it looked like a second status bar, and it appeared even for a table with
      nothing to scroll. */
   test("a table that fits shows no bar and keeps the row", async () => {
-    const setup = await openTable(narrowOrdersFile())
+    // Wider terminal so the narrow table fits within the bordered data pane
+    const setup = await openTableWide(narrowOrdersFile())
     try {
       const rows = setup.captureCharFrame().split("\n")
       expect(rows.join("\n")).not.toContain(BLOCK)

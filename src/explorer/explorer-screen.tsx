@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { Effect, Result, Option } from "effect"
 import { parseJson } from "@/effect/json"
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
@@ -20,9 +22,31 @@ import { DataTable, type CellDecoration } from "@/table/data-table"
 import { selectionRange, useVimMode } from "@/vim"
 import { PANEL_ORDER, useExplorer, type ActiveExplorer } from "@/explorer/use-explorer"
 import { editRowInEditor } from "@/editor/edit-row-in-editor"
+import { insertRowInEditor } from "@/editor/row-insert"
 import { editTextInEditor, stripEditorNewline } from "@/editor/edit-text-in-editor"
 import { yankRows } from "@/editor/row-clipboard"
+import {
+  EXPORT_FORMATS,
+  exportExtension,
+  formatExport,
+  insertStatement,
+  parseCsv,
+  type ExportFormat,
+} from "@/export/format"
+import {
+  EMPTY_CONSOLE,
+  backspaceConsole,
+  consoleDisplayLines,
+  consoleFromText,
+  consoleText,
+  deleteConsole,
+  insertConsoleText,
+  moveConsole,
+  newlineConsole,
+  type ConsoleState,
+} from "@/query/console"
 import { writeSystemClipboard } from "@/ui/clipboard"
+import { ModalSurface } from "@/ui/modal-surface"
 import { formatCell } from "@/table/use-table"
 import { useCommand } from "@/app-context"
 import { buildFinderIndex, type FinderEntry } from "@/finder/finder"
@@ -32,6 +56,7 @@ import { TextViewer, textViewerTextWidth, textViewerWidth } from "@/explorer/tex
 import { SchemaViewer, schemaViewerRowCount } from "@/explorer/schema-viewer"
 import { useUpdateUi } from "@/update/update-provider"
 import { describeError } from "@/errors/describe"
+import { defaultLogPath } from "@/log/error-log"
 import { CELL_VIEWER_TEXT_WIDTH, CellViewer, wrapText } from "@/explorer/cell-viewer"
 import { fuzzyMatch } from "@/finder/fuzzy"
 import { normalModeKey, resolveTypedChar } from "@/ui/text-entry"
@@ -90,7 +115,7 @@ const SIDEBAR_PANE = PANEL_ORDER.indexOf("sidebar") + 1
 const TABLE_PANE = PANEL_ORDER.indexOf("table") + 1
 
 /** Chrome rows the data pane cannot spend on rows. */
-const DATA_PANE_CHROME_ROWS = 5
+const DATA_PANE_CHROME_ROWS = 7
 
 export function ExplorerScreen() {
   const theme = useTheme()
@@ -213,7 +238,7 @@ export function ExplorerScreen() {
      literal was stale (it said 26 while the sidebar is 32), and every cell of
      the difference became permanent horizontal overflow: the rightmost column
      was always cut off and a scrollbar was always on screen. */
-  const dataWidth = Math.max(0, width - 2 - (sidebarVisible ? SIDEBAR_WIDTH : 0) - 3)
+  const dataWidth = Math.max(0, width - 2 - (sidebarVisible ? SIDEBAR_WIDTH + 3 : 0) - 3)
   const previewWidth = Math.max(24, Math.min(96, width - 8))
   const redisDetail =
     explorer.redisView?.kind === "keys"
@@ -226,6 +251,21 @@ export function ExplorerScreen() {
 
   /* Never leave the keyboard claimed if the screen goes away mid-edit. */
   useEffect(() => releaseText, [])
+
+  /* `Q` SQL console. The buffer is a pure state machine (`@/query/console`),
+     mirrored into a ref so a chord typed inside one frame edits the newest
+     text rather than a stale render snapshot. History is fetched per
+     connection when the console opens. */
+  const [consoleOpen, setConsoleOpen] = useState(false)
+  const consoleOpenRef = useRef(false)
+  const [consoleState, setConsoleState] = useState<ConsoleState>(EMPTY_CONSOLE)
+  const consoleStateRef = useRef<ConsoleState>(EMPTY_CONSOLE)
+  const consoleHistory = useRef<ReadonlyArray<string>>([])
+  const consoleHistoryIndex = useRef(-1)
+  const applyConsole = (next: ConsoleState) => {
+    consoleStateRef.current = next
+    setConsoleState(next)
+  }
 
   /* `/` search: a ref-backed buffer so a whole chord can be typed and entered
      inside one frame without dropping keys (mirrors the command line). */
@@ -246,6 +286,76 @@ export function ExplorerScreen() {
      anything. */
   const handleTextKey = (e: RoutedKey): boolean => {
     const key = e.name
+
+    if (consoleOpenRef.current) {
+      /* Ctrl+Enter runs; some terminals deliver it as Ctrl+J/linefeed. */
+      if (
+        e.ctrl === true &&
+        (key === "return" || key === "enter" || key === "\r" || key === "j" || key === "linefeed")
+      ) {
+        runConsole()
+        return true
+      }
+      if (key === "\u001b" || key === "Escape" || key === "escape") {
+        closeConsole()
+        return true
+      }
+      if (e.ctrl === true && (key === "e" || key === "E")) {
+        editConsoleInEditor()
+        return true
+      }
+      if (e.ctrl === true && (key === "p" || key === "up")) {
+        recallHistory(-1)
+        return true
+      }
+      if (e.ctrl === true && (key === "n" || key === "down")) {
+        recallHistory(1)
+        return true
+      }
+      if (key === "backspace") {
+        applyConsole(backspaceConsole(consoleStateRef.current))
+        return true
+      }
+      if (key === "delete" || key === "del") {
+        applyConsole(deleteConsole(consoleStateRef.current))
+        return true
+      }
+      if (key === "left") {
+        applyConsole(moveConsole(consoleStateRef.current, "left"))
+        return true
+      }
+      if (key === "right") {
+        applyConsole(moveConsole(consoleStateRef.current, "right"))
+        return true
+      }
+      if (key === "up") {
+        applyConsole(moveConsole(consoleStateRef.current, "up"))
+        return true
+      }
+      if (key === "down") {
+        applyConsole(moveConsole(consoleStateRef.current, "down"))
+        return true
+      }
+      if (key === "home") {
+        applyConsole(moveConsole(consoleStateRef.current, "home"))
+        return true
+      }
+      if (key === "end") {
+        applyConsole(moveConsole(consoleStateRef.current, "end"))
+        return true
+      }
+      if (key === "return" || key === "enter" || key === "\r") {
+        applyConsole(newlineConsole(consoleStateRef.current))
+        return true
+      }
+      if (key === "tab") {
+        applyConsole(insertConsoleText(consoleStateRef.current, "  "))
+        return true
+      }
+      const typed = resolveTypedChar(e)
+      if (typed !== null) applyConsole(insertConsoleText(consoleStateRef.current, typed))
+      return true
+    }
 
     if (finderOpenRef.current) {
       if (key === "\u001b" || key === "Escape" || key === "escape") {
@@ -309,6 +419,85 @@ export function ExplorerScreen() {
   const releaseText = () => {
     releaseTextRef.current?.()
     releaseTextRef.current = null
+  }
+
+  const openConsole = (cause?: RoutedKey) => {
+    if (!active || active.database.engine === "redis" || active.database.engine === "rabbitmq") {
+      toasts.push("error", `no SQL connection open for the console`)
+      return
+    }
+    consoleOpenRef.current = true
+    setConsoleOpen(true)
+    applyConsole(EMPTY_CONSOLE)
+    consoleHistory.current = []
+    consoleHistoryIndex.current = -1
+    claimText(cause)
+    const connectionId = active.connection.id
+    Effect.runFork(
+      configStore
+        .listQueryHistory(connectionId)
+        .pipe(
+          Effect.tap(entries =>
+            Effect.sync(() => {
+              consoleHistory.current = entries.map(entry => entry.sql)
+            })
+          ),
+          Effect.catch(() => Effect.void)
+        )
+    )
+  }
+
+  const closeConsole = () => {
+    consoleOpenRef.current = false
+    releaseText()
+    setConsoleOpen(false)
+  }
+
+  const runConsole = () => {
+    const sql = consoleText(consoleStateRef.current)
+    if (sql.trim() === "") {
+      toasts.push("info", "nothing to run")
+      return
+    }
+    closeConsole()
+    explorer.runQuery(sql)
+  }
+
+  const editConsoleInEditor = () => {
+    if (editorBusyRef.current) return
+    editorBusyRef.current = true
+    const current = consoleText(consoleStateRef.current)
+    editTextInEditor({
+      renderer,
+      label: "SQL console",
+      filename: "query",
+      extension: ".sql",
+      content: current,
+      callbacks: {
+        notice: message => toasts.push("info", message),
+        error: message => toasts.push("error", message),
+        onSave: edited => applyConsole(consoleFromText(stripEditorNewline(edited, current))),
+        done: () => {
+          editorBusyRef.current = false
+        },
+      },
+    })
+  }
+
+  /* Newest first, so Ctrl+P walks back in time and Ctrl+N returns toward the
+     draft. The index resets when the console opens. */
+  const recallHistory = (direction: -1 | 1) => {
+    const history = consoleHistory.current
+    if (history.length === 0) return
+    let index = consoleHistoryIndex.current
+    if (index === -1) {
+      if (direction > 0) return
+      index = 0
+    } else {
+      index = Math.max(0, Math.min(history.length - 1, index + (direction < 0 ? 1 : -1)))
+    }
+    consoleHistoryIndex.current = index
+    applyConsole(consoleFromText(history[index]!))
   }
 
   const openSearch = (cause?: RoutedKey) => {
@@ -490,6 +679,211 @@ export function ExplorerScreen() {
         return
       }
       explorer.selectActive(index)
+    },
+  })
+
+  const exportCurrent = (format: ExportFormat, target?: string) => {
+    if (!active || !tableName) {
+      toasts.push("error", "no table or result open to export")
+      return
+    }
+    if (active.database.engine === "redis" || active.database.engine === "rabbitmq") {
+      toasts.push("error", `exporting is not supported on a ${active.database.engine} connection`)
+      return
+    }
+    const columns =
+      tableInfo?.columns ?? explorer.table.columns.map(column => ({ name: column.name }))
+    const rows = explorer.table.sortedRows
+    if (rows.length === 0) {
+      toasts.push("info", "no rows to export")
+      return
+    }
+    const path = target ?? join(process.cwd(), `${tableName}.${exportExtension(format)}`)
+    try {
+      writeFileSync(
+        path,
+        formatExport(format, { engine: active.database.engine, table: tableName, columns, rows }),
+        "utf8"
+      )
+      toasts.push("success", `exported ${rows.length} row${rows.length === 1 ? "" : "s"} to ${path}`)
+    } catch (cause) {
+      toasts.push("error", `export failed: ${describeError(cause)}`)
+    }
+  }
+
+  /* Copy the current selection (or cursor row) in a data format. The existing
+     `y` yank copies a Markdown table; these are the machine-readable variants. */
+  const copyRowsAs = (format: ExportFormat) => {
+    if (!active || !tableName) {
+      toasts.push("error", "no table open to copy from")
+      return
+    }
+    const columns =
+      tableInfo?.columns ?? explorer.table.columns.map(column => ({ name: column.name }))
+    const selection = Option.getOrNull(vim.selection)
+    const rows = selection
+      ? explorer.table.sortedRows.slice(selectionRange(selection).start, selectionRange(selection).end + 1)
+      : [explorer.table.sortedRows[vim.cursor]].filter((row): row is Record<string, unknown> => row !== undefined)
+    if (rows.length === 0) {
+      toasts.push("info", "no rows to copy")
+      return
+    }
+    const text = formatExport(format, { engine: active.database.engine, table: tableName, columns, rows })
+    Effect.runFork(
+      Effect.gen(function* () {
+        const result = yield* writeSystemClipboard(text, renderer)
+        if (result.ok) toasts.push("info", `copied ${rows.length} row${rows.length === 1 ? "" : "s"} as ${format}`)
+        else toasts.push("error", "could not write to the clipboard")
+      })
+    )
+  }
+
+  const importCsvFile = (path: string) => {
+    if (!active || !tableName) {
+      toasts.push("error", "open a table before importing")
+      return
+    }
+    if (explorer.readOnly) {
+      toasts.push("error", "read-only connection — importing is disabled")
+      return
+    }
+    if (active.database.engine === "redis" || active.database.engine === "rabbitmq") {
+      toasts.push("error", `importing is not supported on a ${active.database.engine} connection`)
+      return
+    }
+    if (!tableInfo) {
+      toasts.push("error", `no schema info for ${tableName}`)
+      return
+    }
+    let text: string
+    try {
+      text = readFileSync(path, "utf8")
+    } catch (cause) {
+      toasts.push("error", `could not read ${path}: ${describeError(cause)}`)
+      return
+    }
+    const parsed = parseCsv(text)
+    if (!parsed || parsed.rows.length === 0) {
+      toasts.push("error", `${path} has no data rows`)
+      return
+    }
+    const known = new Set(tableInfo.columns.map(column => column.name))
+    const unknown = parsed.columns.filter(column => !known.has(column))
+    if (unknown.length > 0) {
+      toasts.push("error", `unknown column${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}`)
+      return
+    }
+    const sql = insertStatement(active.database.engine, tableName, parsed.columns)
+    const statements = parsed.rows.map(row => ({
+      sql,
+      params: parsed.columns.map(column => (row[column] === "" ? null : row[column])),
+    }))
+    explorer.insertRows(statements)
+  }
+
+  const showLogs = () => {
+    try {
+      const text = readFileSync(defaultLogPath(), "utf8").trim()
+      openTextViewer("error log", text === "" ? "the error log is empty" : text)
+    } catch {
+      toasts.push("info", "no error log yet")
+    }
+  }
+
+  const showHistory = () => {
+    if (!active) {
+      toasts.push("error", "no connection open")
+      return
+    }
+    const connectionId = active.connection.id
+    Effect.runFork(
+      configStore.listQueryHistory(connectionId).pipe(
+        Effect.tap(entries =>
+          Effect.sync(() =>
+            openTextViewer(
+              `query history · ${active.database.name}`,
+              entries.length === 0
+                ? "no queries yet"
+                : entries.map((entry, index) => `${index + 1}. ${entry.sql}`).join("\n\n")
+            )
+          )
+        ),
+        Effect.catch(cause => Effect.sync(() => toasts.push("error", describeError(cause))))
+      )
+    )
+  }
+
+  useCommand({
+    id: "explorer:export",
+    help: ":export csv|tsv|json|insert [file] — write the current rows",
+    match: text => /^export\b/i.test(text.trim()),
+    run: text => {
+      const parts = text.trim().split(/\s+/)
+      const format = (parts[1] ?? "").toLowerCase() as ExportFormat
+      if (!EXPORT_FORMATS.includes(format)) {
+        toasts.push("error", "usage: :export csv|tsv|json|insert [file]")
+        return
+      }
+      exportCurrent(format, parts[2])
+    },
+  })
+
+  useCommand({
+    id: "explorer:import",
+    help: ":import <file.csv> — insert CSV rows into the open table",
+    match: text => /^import\b/i.test(text.trim()),
+    run: text => {
+      const parts = text.trim().split(/\s+/)
+      const path = parts[1]?.toLowerCase() === "csv" ? parts[2] : parts[1]
+      if (!path) {
+        toasts.push("error", "usage: :import <file.csv>")
+        return
+      }
+      importCsvFile(path)
+    },
+  })
+
+  useCommand({
+    id: "explorer:copy-as",
+    help: ":copy csv|tsv|json|insert — copy selection as data",
+    match: text => /^(copy|yank)\b/i.test(text.trim()),
+    run: text => {
+      const format = (text.trim().split(/\s+/)[1] ?? "").toLowerCase() as ExportFormat
+      if (!EXPORT_FORMATS.includes(format)) {
+        toasts.push("error", "usage: :copy csv|tsv|json|insert")
+        return
+      }
+      copyRowsAs(format)
+    },
+  })
+
+  useCommand({
+    id: "explorer:logs",
+    help: ":logs — show the error log",
+    match: text => text.trim() === "logs",
+    run: showLogs,
+  })
+
+  useCommand({
+    id: "explorer:history",
+    help: ":history — show this connection's query history",
+    match: text => text.trim() === "history",
+    run: showHistory,
+  })
+
+  useCommand({
+    id: "explorer:pagesize",
+    help: ":pagesize <n> — rows per page (10–5000)",
+    match: text => /^pagesize\b/i.test(text.trim()),
+    run: text => {
+      const raw = text.trim().split(/\s+/)[1]
+      const size = raw === undefined ? Number.NaN : Number(raw)
+      if (!Number.isFinite(size) || size < 10 || size > 5000) {
+        toasts.push("error", "usage: :pagesize <10–5000>")
+        return
+      }
+      explorer.setPageSize(size)
+      toasts.push("info", `page size ${Math.floor(size)}`)
     },
   })
 
@@ -745,6 +1139,89 @@ export function ExplorerScreen() {
     })
   }
 
+  /* `o` blank insert, `O` duplicate: both reuse the row editor's field format.
+     Read-only is refused before the editor opens, so no keystrokes are spent
+     on a write that cannot land. */
+  const insertCurrentRow = (duplicate: boolean) => {
+    if (!tableName || !active) {
+      toasts.push("error", "no table open to insert into")
+      return
+    }
+    if (explorer.readOnly) {
+      toasts.push("error", "read-only connection — inserting rows is disabled")
+      return
+    }
+    if (active.database.engine === "redis" || active.database.engine === "rabbitmq") {
+      toasts.push("error", `inserting rows is not supported on a ${active.database.engine} connection`)
+      return
+    }
+    if (!tableInfo) {
+      toasts.push("error", `no schema info for ${tableName}`)
+      return
+    }
+    if (editorBusyRef.current) return
+    const row = explorer.table.sortedRows[vim.cursor]
+    if (duplicate && !row) {
+      toasts.push("info", "no row to duplicate")
+      return
+    }
+    editorBusyRef.current = true
+    insertRowInEditor({
+      renderer,
+      engine: active.database.engine,
+      tableName,
+      columns: tableInfo.columns,
+      primaryKey: tableInfo.primaryKey,
+      source: duplicate ? row : undefined,
+      callbacks: {
+        notice: message => toasts.push("info", message),
+        error: message => toasts.push("error", message),
+        onInsert: statement => explorer.insertRow(statement),
+        done: () => {
+          editorBusyRef.current = false
+        },
+      },
+    })
+  }
+
+  /* `]` / `[` sort the next/previous column. Pressing the same direction while
+     that column is already the active sort cycles asc → desc → off; pressing
+     the opposite direction moves the sort to the previous/next column. The
+     last index survives an "off" cycle so the next press advances instead of
+     starting over at the first column. */
+  const lastSortIndexRef = useRef(-1)
+  const lastSortDirectionRef = useRef<-1 | 0 | 1>(0)
+  const cycleSort = (direction: -1 | 1) => {
+    const columns = explorer.table.columns
+    if (columns.length === 0) {
+      toasts.push("info", "no columns to sort")
+      return
+    }
+    const activeIndex = Math.min(Math.max(editColumn, 0), columns.length - 1)
+    const current = explorer.table.sort
+    const currentIndex = current ? columns.findIndex(column => column.name === current.column) : -1
+
+    /* Same key on the column it already sorted: walk asc → desc → off. */
+    if (current && currentIndex === activeIndex && lastSortDirectionRef.current === direction) {
+      explorer.table.sortBy(current.column)
+      return
+    }
+
+    let target: number
+    if (currentIndex >= 0 && currentIndex !== activeIndex) {
+      target = (activeIndex + direction + columns.length) % columns.length
+    } else if (lastSortIndexRef.current >= 0) {
+      target = (lastSortIndexRef.current + direction + columns.length) % columns.length
+    } else {
+      target = direction === 1 ? 0 : columns.length - 1
+    }
+
+    lastSortDirectionRef.current = direction
+    lastSortIndexRef.current = target
+    setEditColumn(target)
+    explorer.table.sortBy(columns[target]!.name)
+  }
+
   /* `V` opens a linewise row selection anchored on the cursor; a table with no
      rows has nothing to select, which is said out loud rather than looking like
      a dead key. */
@@ -967,10 +1444,14 @@ export function ExplorerScreen() {
       ...pending,
       "s settings",
       "Enter preview",
+      "o new row",
+      "O duplicate",
       "dd delete row",
       "D schema",
       "r refresh",
       "i edit row",
+      "]/[ sort",
+      "Q sql",
       "V select rows",
       "e full value",
       "j/k move",
@@ -1117,6 +1598,7 @@ export function ExplorerScreen() {
          should just say "200 rows" as before. */
       rowStart: explorer.total !== null && explorer.total > explorer.pageSize ? explorer.offset + 1 : undefined,
       lastQueryMs: explorer.lastQueryMs ?? undefined,
+      readOnly: explorer.readOnly,
       hints,
     })
   }, [
@@ -1130,6 +1612,7 @@ export function ExplorerScreen() {
     explorer.offset,
     explorer.pageSize,
     explorer.lastQueryMs,
+    explorer.readOnly,
     hints,
   ])
 
@@ -1140,6 +1623,15 @@ export function ExplorerScreen() {
     if (textInput.route(e)) return
     if (router.helpOpen || commandLine.open) return
     const key = normalModeKey(e)
+
+    /* Esc while a page/query is in flight interrupts it. This is checked
+       before the overlay guards because a stuck query is the one thing that
+       must always be cancellable. */
+    if (explorer.loading && (key === "\u001b" || key === "Escape" || key === "escape")) {
+      e.preventDefault()
+      explorer.cancelQuery()
+      return
+    }
 
     /* The schema/command-result viewer is the topmost surface while open. It
        owns every key so `q` cannot quit and `D` cannot reopen the same panel
@@ -1335,8 +1827,13 @@ export function ExplorerScreen() {
        guards above already returned for a text field, the help overlay, and
        the command line. Without a VISUAL check `q` would quit out from under
        an open selection, so it is refused there and the selection keeps it. */
-    if ((key === "q" || key === "Q") && vimMode !== "visual") {
+    if (key === "q" && vimMode !== "visual") {
       router.exit(0)
+      return
+    }
+    /* `Q` is the SQL console; `q` still quits. */
+    if (key === "Q" && vimMode !== "visual") {
+      openConsole(e)
       return
     }
 
@@ -1449,6 +1946,14 @@ export function ExplorerScreen() {
           /* Connect auto-opens the first table but leaves focus here, so row
              editing is reachable from either panel. */
           editCurrentRow()
+          return
+        case "o":
+          /* Insert/duplicate work from the sidebar too: connecting opens a
+             table but leaves focus here, so `o` must not look dead. */
+          insertCurrentRow(false)
+          return
+        case "O":
+          insertCurrentRow(true)
           return
         case "\u001b":
         case "Escape":
@@ -1605,6 +2110,26 @@ export function ExplorerScreen() {
         explorer.prevPage()
         return
       }
+      /* Insert/duplicate reuse the `$EDITOR` row format. */
+      if (key === "o") {
+        if (consumePending(() => {})) return
+        insertCurrentRow(false)
+        return
+      }
+      if (key === "O") {
+        if (consumePending(() => {})) return
+        insertCurrentRow(true)
+        return
+      }
+      /* Column sorting: `]` next column, `[` previous. */
+      if (key === "]") {
+        cycleSort(1)
+        return
+      }
+      if (key === "[") {
+        cycleSort(-1)
+        return
+      }
       /* `V` (and `v`, since a table row is the line) opens a linewise row
          selection anchored here; `j`/`k`/`gg`/`G` extend it and `y` copies it. */
       if (key === "V" || key === "v") {
@@ -1665,19 +2190,38 @@ export function ExplorerScreen() {
   })
 
   return (
-    <box flexGrow={1} flexDirection="row">
+    <box flexGrow={1} flexDirection="row" gap={1}>
       {sidebarVisible ? (
-        <Sidebar
-          items={sidebar.items}
-          cursor={sidebar.cursor}
-          statuses={explorer.statuses}
-          activeConnectionId={active?.connection.id}
-          focus={focus === "sidebar"}
-          paneNumber={SIDEBAR_PANE}
-        />
+        <box
+          width={SIDEBAR_WIDTH + 2}
+          height="100%"
+          border
+          borderStyle="rounded"
+          borderColor={focus === "sidebar" ? c.accent : c.grid}
+          title={` ${SIDEBAR_PANE} projects `}
+          titleColor={focus === "sidebar" ? c.accent : c.textMuted}
+        >
+          <Sidebar
+            items={sidebar.items}
+            cursor={sidebar.cursor}
+            statuses={explorer.statuses}
+            activeConnectionId={active?.connection.id}
+            focus={focus === "sidebar"}
+            paneNumber={SIDEBAR_PANE}
+          />
+        </box>
       ) : null}
 
-      <box flexGrow={1} flexDirection="column">
+      <box
+        flexGrow={1}
+        height="100%"
+        flexDirection="column"
+        border
+        borderStyle="rounded"
+        borderColor={focus === "table" ? c.accent : c.grid}
+        title={` ${TABLE_PANE} ${tableName ? (explorer.redisView?.kind === "key" ? tableName : tableName.toUpperCase()) : "data"} `}
+        titleColor={focus === "table" ? c.accent : c.textMuted}
+      >
         {active?.database.engine === "rabbitmq" ? (
           <RabbitMqWorkspace active={active as ActiveExplorer} focused={focus === "table"} />
         ) : (
@@ -1698,7 +2242,7 @@ export function ExplorerScreen() {
               hasNextPage={explorer.hasNextPage}
             />
             {searchOpenRef.current ? (
-              <SearchBar query={searchBuffer.current} matches={explorer.searchCount} availableWidth={dataWidth + 3} />
+              <SearchBar query={searchBuffer.current} matches={explorer.searchCount} availableWidth={Math.max(0, dataWidth + 1)} />
             ) : null}
             {error && dialog.dialog ? (
               <box flexGrow={1} />
@@ -1715,21 +2259,21 @@ export function ExplorerScreen() {
                 <RedisTextPanel
                   value={explorer.redisPage.text}
                   note={explorer.redisPage.note}
-                  width={dataWidth}
+                  width={Math.max(0, dataWidth - 2)}
                   scrollRef={redisScrollRef}
                   json={redisJsonMode}
                 />
               ) : redisStreamMode ? (
                 <RedisStreamPanel
                   entries={explorer.redisPage?.entries ?? []}
-                  width={dataWidth}
+                  width={Math.max(0, dataWidth - 2)}
                   scrollRef={redisScrollRef}
                 />
               ) : (
                 <DataTable
                   table={{ ...explorer.table, cursor: vim.cursor }}
                   viewportRows={viewportRows}
-                  availableWidth={dataWidth}
+                  availableWidth={Math.max(0, dataWidth - 2)}
                   empty={redisKeyspace ? "no keys" : "no rows"}
                   activeColumn={explorer.table.columns[editColumn]?.name ?? explorer.table.columns[0]?.name}
                   columnFocus={focus === "table"}
@@ -1751,6 +2295,13 @@ export function ExplorerScreen() {
       </box>
       {finderOpen ? (
         <FinderOverlay query={finderQuery} entries={finderMatches} cursor={finderCursor} loading={finderLoading} />
+      ) : null}
+      {consoleOpen ? (
+        <SqlConsole
+          state={consoleState}
+          title={`SQL · ${active?.database.name ?? "console"}`}
+          maxRows={Math.max(4, Math.min(14, height - 10))}
+        />
       ) : null}
       {previewOpen && previewRow ? (
         <RowPreview
@@ -1798,6 +2349,52 @@ export function ExplorerScreen() {
           />
         )
       ) : null}
+    </box>
+  )
+}
+
+/**
+ * Multi-line SQL console. It is a modal card rather than a bottom strip so the
+ * text never competes with the grid for rows; `ModalSurface` supplies the
+ * scrim and the raised surface, while the explorer owns the buffer and keys.
+ */
+function SqlConsole({
+  state,
+  title,
+  maxRows,
+}: {
+  state: ConsoleState
+  title: string
+  maxRows: number
+}) {
+  const theme = useTheme()
+  const c = theme.colors
+  const { width } = useTerminalDimensions()
+  const panelWidth = Math.max(40, Math.min(96, width - 6))
+  const lines = consoleDisplayLines(state)
+  /* Keep the cursor line in view without scrolling the whole buffer. */
+  const start = Math.max(0, Math.min(state.row - maxRows + 2, lines.length - maxRows))
+  const visible = lines.slice(start, start + maxRows)
+
+  return (
+    <box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" flexDirection="column">
+      <box position="absolute" top={0} bottom={0} left={0} right={0} backgroundColor={c.bgScrim} />
+      <ModalSurface width={panelWidth} paddingY={1} marginTop={4} elevated>
+        <box height={1} flexDirection="row">
+          <text fg={c.accent}>{title}</text>
+          <box flexGrow={1} />
+          <text fg={c.textMuted}>Ctrl+Enter run</text>
+        </box>
+        <box height={1} />
+        {visible.map((line, index) => (
+          <box key={start + index} height={1} flexDirection="row">
+            <text fg={c.textMuted}>{String(start + index + 1).padStart(3, " ")} │ </text>
+            <text fg={c.textBright}>{line}</text>
+          </box>
+        ))}
+        <box height={1} />
+        <text fg={c.textMuted}>Ctrl+E editor · Ctrl+P/N history · Esc close</text>
+      </ModalSurface>
     </box>
   )
 }

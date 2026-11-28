@@ -18,6 +18,7 @@ import {
   SessionProvider,
   SidebarMemoryProvider,
   ToastProvider,
+  ReadOnlyProvider,
   useCommandBus,
   useCommandLine,
   TextInputProvider,
@@ -28,6 +29,7 @@ import {
   useServices,
   useSessionStatus,
   useToasts,
+  useReadOnly,
   type AppCommand,
   type AppServices,
 } from "@/app-context"
@@ -48,36 +50,41 @@ import { windowTail } from "@/ui/text-window"
 export default function App({
   theme,
   services,
+  readOnly = false,
   exit = code => process.exit(code),
 }: {
   theme: ThemeService
   services: AppServices
+  /** `--readonly`: block writes for the whole session. */
+  readonly readOnly?: boolean
   readonly exit?: (code: number) => void
 }) {
   return (
     <ThemeProvider theme={theme}>
       <ServicesProvider services={services}>
-        <RouterProvider exit={exit}>
-          <ToastProvider>
-            <DialogProvider>
-              <SessionProvider>
-                <CommandBusProvider>
-                  <CommandLineProvider>
-                    <ConfigRevisionProvider>
-                      <SidebarMemoryProvider>
-                        <TextInputProvider>
-                          <UpdateProvider>
-                            <Shell />
-                          </UpdateProvider>
-                        </TextInputProvider>
-                      </SidebarMemoryProvider>
-                    </ConfigRevisionProvider>
-                  </CommandLineProvider>
-                </CommandBusProvider>
-              </SessionProvider>
-            </DialogProvider>
-          </ToastProvider>
-        </RouterProvider>
+        <ReadOnlyProvider readOnly={readOnly}>
+          <RouterProvider exit={exit}>
+            <ToastProvider>
+              <DialogProvider>
+                <SessionProvider>
+                  <CommandBusProvider>
+                    <CommandLineProvider>
+                      <ConfigRevisionProvider>
+                        <SidebarMemoryProvider>
+                          <TextInputProvider>
+                            <UpdateProvider>
+                              <Shell />
+                            </UpdateProvider>
+                          </TextInputProvider>
+                        </SidebarMemoryProvider>
+                      </ConfigRevisionProvider>
+                    </CommandLineProvider>
+                  </CommandBusProvider>
+                </SessionProvider>
+              </DialogProvider>
+            </ToastProvider>
+          </RouterProvider>
+        </ReadOnlyProvider>
       </ServicesProvider>
     </ThemeProvider>
   )
@@ -98,6 +105,7 @@ function Shell() {
   const commandLine = useCommandLine()
   const textInput = useTextInput()
   const status = useSessionStatus().status
+  const globalReadOnly = useReadOnly()
   const bus = useCommandBus()
   const toasts = useToasts()
 
@@ -242,6 +250,7 @@ function Shell() {
           rowStart={status.rowStart}
           lastQueryMs={status.lastQueryMs}
           hints={status.hints}
+          readOnly={status.readOnly || globalReadOnly}
         />
       </box>
       <ModalView />

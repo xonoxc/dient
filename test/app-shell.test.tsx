@@ -78,7 +78,7 @@ describe("App shell", () => {
       const row = lastTextRow(setup.captureSpans())
       /* The location reads whole, and hints are taken whole or not at all. */
       expect(row).toContain("sample · sqlite")
-      expect(row).toContain("dd delete row")
+      expect(row).toContain("o new row")
       expect(row).toContain("users 3 rows")
       /* The fetch time is the right-end counterpart to the mode badge. */
       expect(row).toMatch(/<1ms|\d+(\.\d+)?ms|\d+(\.\d+)?s $/)
@@ -186,7 +186,11 @@ describe("screen router", () => {
     const services = await resolveTestServices(freshConfigFile())
     const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
     try {
-      expect(setup.captureCharFrame()).toContain("select a connection in the sidebar to start browsing")
+      const initialFrame = setup.captureCharFrame()
+      // Empty state message is now inside the bordered data pane, split across lines
+      expect(initialFrame).toContain("select a connection")
+      expect(initialFrame).toContain("start")
+      expect(initialFrame).toContain("browsing")
 
       await pressKeys(setup, [":", ..."settings", "RETURN"])
       await setup.waitForFrame(f => f.includes("SETTINGS"))
@@ -195,7 +199,10 @@ describe("screen router", () => {
 
       await pressKeys(setup, [":", ..."explorer", "RETURN"])
       await setup.waitForFrame(f => f.includes("select a connection"))
-      expect(setup.captureCharFrame()).toContain("select a connection in the sidebar to start browsing")
+      const backFrame = setup.captureCharFrame()
+      expect(backFrame).toContain("select a connection")
+      expect(backFrame).toContain("start")
+      expect(backFrame).toContain("browsing")
     } finally {
       setup.renderer.destroy()
     }

@@ -10,17 +10,18 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Effect, Result, Fiber, Option } from "effect"
 import { describeError } from "@/errors/describe"
-import { useDialog, useServices, useToasts } from "@/app-context"
+import { useDialog, useReadOnly, useServices, useToasts } from "@/app-context"
 import { useSidebar, type SidebarNode, type TablesByConnection } from "@/sidebar/use-sidebar"
 import type { ConnectionStatus } from "@/connection/connection-manager"
 import type { Connection, ConnectionId, Database, ProjectId } from "@/domain"
 import type { ActiveConnection, ColumnInfo, QueryError } from "@/drivers/types"
 import type { TableInfo } from "@/inspector/types"
 import { cleanIdentifier } from "@/query/identifier"
+import { isReadOnlySql } from "@/query/console"
 import { parseRedisCommand, formatRedisReply } from "@/redis/command"
 import { formatTtl } from "@/redis/format"
 import type { RedisKeyDraft, RedisKeyInfo, RedisPage, RedisRowUpdate } from "@/redis/types"
-import { useTable, type UseTableResult } from "@/table/use-table"
+import { useTable, type SortState, type UseTableResult } from "@/table/use-table"
 import { formatCell } from "@/table/use-table"
 
 export type PanelFocus = "sidebar" | "table"
@@ -68,6 +69,12 @@ export interface UseExplorerResult {
   readonly backToRedisKeys: () => void
   /** Milliseconds the last page fetch took, or null before the first one. */
   readonly lastQueryMs: number | null
+  /** True when the session or the active connection refuses writes. */
+  readonly readOnly: boolean
+  /** True while the grid shows an ad-hoc query result, not a table page. */
+  readonly queryMode: boolean
+  /** The active sort, if any; the grid header already draws its arrow. */
+  readonly sort: SortState | null
   /** Row offset of the page currently loaded. */
   readonly offset: number
   /** How many rows a page holds. */
@@ -78,6 +85,10 @@ export interface UseExplorerResult {
   readonly nextPage: () => void
   /** Load the previous page of rows. No-op on the first page. */
   readonly prevPage: () => void
+  /** Change the page size (10..5000) and persist it. */
+  readonly setPageSize: (size: number) => void
+  /** Restore a sort without cycling through asc/desc. */
+  readonly setSort: (sort: SortState | null) => void
   readonly search: string
   readonly setSearch: (query: string) => void
   readonly searchCount: number
@@ -119,6 +130,14 @@ export interface UseExplorerResult {
   readonly saveRedisText: (text: string) => void
   /** Apply changed fields of a collection row and refresh the open page. */
   readonly saveRedisRow: (row: Record<string, unknown>, updates: ReadonlyArray<RedisRowUpdate>) => void
+  /** Insert one parameterized row, then reload the page and its count. */
+  readonly insertRow: (statement: { readonly sql: string; readonly params: ReadonlyArray<unknown> }) => void
+  /** Insert many parameterized rows in one pass (CSV import), then reload. */
+  readonly insertRows: (statements: ReadonlyArray<{ readonly sql: string; readonly params: ReadonlyArray<unknown> }>) => void
+  /** Run ad-hoc SQL and show its rows in the grid. */
+  readonly runQuery: (sql: string) => void
+  /** Cancel the in-flight page load or ad-hoc query. */
+  readonly cancelQuery: () => void
 }
 
 const PAGE_SIZE = 200
@@ -146,6 +165,7 @@ export const useExplorer = (): UseExplorerResult => {
   const { configStore, connectionManager, schemaInspector, redisInspector, queryExecutor, errorLog } = useServices()
   const toasts = useToasts()
   const dialog = useDialog()
+  const sessionReadOnly = useReadOnly()
 
   const [focus, setFocus] = useState<PanelFocus>("sidebar")
   const [statuses, setStatuses] = useState<Record<string, ConnectionStatus>>({})
@@ -187,6 +207,14 @@ export const useExplorer = (): UseExplorerResult => {
      until you wait for it. */
   const [lastQueryMs, setLastQueryMs] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /* What the grid is showing: a table page, an ad-hoc query result, or nothing.
+     Query results have no schema/PK, so row edit/delete and paging must not
+     pretend otherwise. */
+  const [resultKind, setResultKind] = useState<"table" | "query" | null>(null)
+  /* Page size is user-configurable and persisted; the old fixed 200 stays the
+     default so an upgrade does not change the shape of the app. */
+  const [pageSize, setPageSizeState] = useState(PAGE_SIZE)
+  const runningFiber = useRef<Fiber.Fiber<unknown, unknown> | null>(null)
   /* Recorded from both the page load and the connect/list-tables path: a user
      sitting on the sidebar has still made a round trip, and showing nothing
      there read as a missing feature rather than "no query yet". */
@@ -208,6 +236,13 @@ export const useExplorer = (): UseExplorerResult => {
   const activeHandle = useRef<ActiveConnection | null>(null)
   const activeExplorer = useRef<ActiveExplorer | null>(null)
   const generation = useRef(0)
+
+  const readOnly = sessionReadOnly || active?.connection.readOnly === true
+  const guardWrite = (action: string): boolean => {
+    if (!readOnly) return false
+    toasts.push("error", `read-only connection — ${action} is disabled`)
+    return true
+  }
 
   /* Keep the sidebar's per-connection dots fresh as the tree expands and as
      connections connect/disconnect. `active` changes when a connect resolves,
@@ -241,6 +276,26 @@ export const useExplorer = (): UseExplorerResult => {
       Effect.runFork(Fiber.interrupt(fiber))
     }
   }, [sidebar.items, active, statusPoll, connectionManager])
+
+  /* Restore the persisted page size once; a bad or missing value keeps 200. */
+  useEffect(() => {
+    Effect.runFork(
+      Effect.gen(function* () {
+        const stored = yield* configStore.getSetting("pageSize")
+        const parsed = stored === undefined ? Number.NaN : Number(stored)
+        if (Number.isFinite(parsed) && parsed >= 10 && parsed <= 5000) setPageSizeState(Math.floor(parsed))
+      }).pipe(Effect.catch(() => Effect.void))
+    )
+  }, [configStore])
+
+  const setPageSize = (size: number): void => {
+    const next = Math.max(10, Math.min(5000, Math.floor(size)))
+    setPageSizeState(next)
+    Effect.runFork(configStore.setSetting("pageSize", String(next)).pipe(Effect.catch(() => Effect.void)))
+    if (tableName && resultKind === "table" && activeExplorer.current) {
+      loadPage(tableName, 0, true)
+    }
+  }
 
   const reportError = (source: string, message: string, cause: unknown) => {
     setError(message)
@@ -283,14 +338,14 @@ export const useExplorer = (): UseExplorerResult => {
     setRedisInfo(null)
     setRedisPage(null)
     updateRedisNextToken(null)
-    const pageOffset = pageIndex * PAGE_SIZE
+    const pageOffset = pageIndex * pageSize
     offsetRef.current = pageOffset
     setOffset(pageOffset)
     const startedAt = performance.now()
 
     Effect.runFork(
       Effect.gen(function* () {
-        const page = yield* redisInspector.listKeys(handle, { token, count: PAGE_SIZE })
+        const page = yield* redisInspector.listKeys(handle, { token, count: pageSize })
         if (gen !== generation.current) return
         updateRedisView({ kind: "keys" })
         setRedisInfo(null)
@@ -307,6 +362,7 @@ export const useExplorer = (): UseExplorerResult => {
         )
         setTableName("keys")
         setTableInfo(null)
+        setResultKind("table")
         setTotal(page.total)
         updateRedisNextToken(page.nextToken)
         updateRedisPageIndex(pageIndex)
@@ -336,14 +392,14 @@ export const useExplorer = (): UseExplorerResult => {
     setRedisInfo(null)
     setRedisPage(null)
     updateRedisNextToken(null)
-    const pageOffset = pageIndex * PAGE_SIZE
+    const pageOffset = pageIndex * pageSize
     offsetRef.current = pageOffset
     setOffset(pageOffset)
     const startedAt = performance.now()
 
     Effect.runFork(
       Effect.gen(function* () {
-        const page = yield* redisInspector.loadValue(handle, key, { token, count: PAGE_SIZE })
+        const page = yield* redisInspector.loadValue(handle, key, { token, count: pageSize })
         if (gen !== generation.current) return
         updateRedisView({ kind: "key", key })
         setRedisInfo(page.info)
@@ -352,6 +408,7 @@ export const useExplorer = (): UseExplorerResult => {
         setRows(page.rows)
         setTableName(key)
         setTableInfo(null)
+        setResultKind("table")
         setTotal(page.total)
         updateRedisNextToken(page.nextToken)
         updateRedisPageIndex(pageIndex)
@@ -447,36 +504,50 @@ export const useExplorer = (): UseExplorerResult => {
        Generation checks between stages drop stale pages the way the chained
        version did; the terminal `Effect.catch` reports, so this fork needs no
        promise and no `.catch`. */
-    Effect.runFork(
-      Effect.gen(function* () {
-        const result = yield* queryExecutor.loadTable(explorer.id, explorer.database, name, {
-          limit: PAGE_SIZE,
-          offset: pageOffset,
-        })
+    const timeoutMs = explorer.connection.queryTimeoutMs
+    const program = Effect.gen(function* () {
+      const result = yield* queryExecutor.loadTable(explorer.id, explorer.database, name, {
+        limit: pageSize,
+        offset: pageOffset,
+      })
+      if (gen !== generation.current) return
+      setColumns(result.columns)
+      setRows(result.rows)
+      setTableName(name)
+      setTableInfo(null)
+      setResultKind("table")
+      setLoading(false)
+      noteQueryMs(startedAt)
+      if (withCount) {
+        const count = yield* queryExecutor.count(explorer.id, explorer.database, name)
         if (gen !== generation.current) return
-        setColumns(result.columns)
-        setRows(result.rows)
-        setTableName(name)
-        setLoading(false)
-        noteQueryMs(startedAt)
-        if (withCount) {
-          const count = yield* queryExecutor.count(explorer.id, explorer.database, name)
-          if (gen !== generation.current) return
-          setTotal(count ?? null)
-        }
-        const info = yield* schemaInspector.describeTable(activeHandle.current!, name)
-        if (gen !== generation.current) return
-        setTableInfo(info !== undefined ? Option.getOrNull(info) : null)
-      }).pipe(
+        setTotal(count ?? null)
+      }
+      const info = yield* schemaInspector.describeTable(activeHandle.current!, name)
+      if (gen !== generation.current) return
+      setTableInfo(info !== undefined ? Option.getOrNull(info) : null)
+    })
+    const timed = timeoutMs ? program.pipe(Effect.timeout(timeoutMs)) : program
+    const fiber = Effect.runFork(
+      timed.pipe(
         Effect.catch(cause =>
           Effect.sync(() => {
             if (gen !== generation.current) return
+            runningFiber.current = null
             setLoading(false)
-            reportError("explorer.openTable", describeError(cause), cause)
+            const message =
+              (cause as { _tag?: string })._tag === "TimeoutError"
+                ? `query timed out after ${timeoutMs}ms`
+                : describeError(cause)
+            reportError("explorer.openTable", message, cause)
           })
-        )
+        ),
+        Effect.ensuring(Effect.sync(() => {
+          if (gen === generation.current) runningFiber.current = null
+        }))
       )
     )
+    runningFiber.current = fiber
   }
 
   /** Opening a table always starts at the first page. */
@@ -490,11 +561,14 @@ export const useExplorer = (): UseExplorerResult => {
       return
     }
     if (activeExplorer.current?.database.engine === "rabbitmq") return
+    setResultKind("table")
     loadPage(name, 0, true)
   }
 
   const redisActive = active?.database.engine === "redis"
-  const hasNextPage = redisActive ? redisNextToken !== null : total !== null && offset + rows.length < total
+  const hasNextPage = redisActive
+    ? redisNextToken !== null
+    : resultKind === "table" && total !== null && offset + rows.length < total
   const hasPrevPage = redisActive ? redisPageIndex > 0 : offset > 0
 
   const nextPage = (): void => {
@@ -512,10 +586,10 @@ export const useExplorer = (): UseExplorerResult => {
       return
     }
     const from = offsetRef.current
-    if (!tableName || total === null || from + PAGE_SIZE >= total) return
+    if (!tableName || total === null || from + pageSize >= total) return
     /* Filter matches are page-local, so a page turn starts clean. */
     setSearch("")
-    loadPage(tableName, from + PAGE_SIZE, false)
+    loadPage(tableName, from + pageSize, false)
   }
 
   const prevPage = (): void => {
@@ -532,10 +606,14 @@ export const useExplorer = (): UseExplorerResult => {
     const from = offsetRef.current
     if (!tableName || from <= 0) return
     setSearch("")
-    loadPage(tableName, Math.max(0, from - PAGE_SIZE), false)
+    loadPage(tableName, Math.max(0, from - pageSize), false)
   }
 
-  const selectActive = (index?: number, focusOnOpen: PanelFocus = "sidebar"): void => {
+  const selectActive = (
+    index?: number,
+    focusOnOpen: PanelFocus = "sidebar",
+    tableOnOpen?: string
+  ): void => {
     /* Read the *live* cursor and tree so a `j` → `Enter` chord pressed in one
        frame acts on the moved cursor, not the render snapshot. */
     const cursor = index ?? sidebar.cursorRef.current
@@ -604,6 +682,8 @@ export const useExplorer = (): UseExplorerResult => {
         setTables(tableList)
         if (handle.engine === "redis") {
           openRedisKeys()
+        } else if (tableOnOpen && tableList.includes(tableOnOpen)) {
+          openTable(tableOnOpen)
         } else if (tableList.length > 0) {
           openTable(tableList[0]!)
         } else {
@@ -667,7 +747,8 @@ export const useExplorer = (): UseExplorerResult => {
   const jumpToConnection = (
     projectId: ProjectId,
     connectionId: ConnectionId,
-    focusOnOpen: PanelFocus = "sidebar"
+    focusOnOpen: PanelFocus = "sidebar",
+    tableOnOpen?: string
   ): void => {
     const liveItems = sidebar.itemsRef.current
     const reveal = (): void => {
@@ -676,7 +757,7 @@ export const useExplorer = (): UseExplorerResult => {
       )
       if (index >= 0) {
         sidebar.goTo(index)
-        selectActive(index, focusOnOpen)
+        selectActive(index, focusOnOpen, tableOnOpen)
       } else {
         toasts.push("error", "connection not found")
       }
@@ -729,6 +810,7 @@ export const useExplorer = (): UseExplorerResult => {
   /* Replace a string/JSON value and reload the same view; the key and its TTL
      stay in place. */
   const saveRedisText = (value: string): void => {
+    if (guardWrite("editing values")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle || !redisInfo) {
@@ -757,6 +839,7 @@ export const useExplorer = (): UseExplorerResult => {
   /* Apply the changed fields of a hash/list/set/zset row. Field and member
      renames are handled by the inspector as remove-old + add-new. */
   const saveRedisRow = (row: Record<string, unknown>, updates: ReadonlyArray<RedisRowUpdate>): void => {
+    if (guardWrite("editing rows")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle || !redisInfo) {
@@ -790,6 +873,7 @@ export const useExplorer = (): UseExplorerResult => {
   /* Rename from the keyspace. `RENAMENX` on the driver side refuses to clobber
      an existing key; the view reloads at the same cursor on success. */
   const renameRedisKey = (oldKey: string, newKey: string): void => {
+    if (guardWrite("renaming keys")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle) {
@@ -830,6 +914,7 @@ export const useExplorer = (): UseExplorerResult => {
   /* Create a key from the `a` form. The inspector refuses to overwrite an
      existing key, so a typo cannot clobber data. */
   const createRedisKey = (draft: RedisKeyDraft): void => {
+    if (guardWrite("creating keys")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle) {
@@ -859,6 +944,7 @@ export const useExplorer = (): UseExplorerResult => {
   }
 
   const setRedisTtl = (key: string, ttl: number): void => {
+    if (guardWrite("changing ttls")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle) {
@@ -927,6 +1013,7 @@ export const useExplorer = (): UseExplorerResult => {
     row: Record<string, unknown>,
     updates: ReadonlyArray<{ readonly column: string; readonly param: unknown }>
   ): void => {
+    if (guardWrite("editing rows")) return
     const explorer = activeExplorer.current
     if (!explorer || !tableName) {
       toasts.push("error", "nothing open to edit")
@@ -992,7 +1079,148 @@ export const useExplorer = (): UseExplorerResult => {
     )
   }
 
+  /* Insert one or more parameterized rows. The statements are built by the
+     editor/import layer, so this only owns execution, the toast, and the
+     reload (INSERT changes the row count, so the page count is re-read). */
+  const insertRows = (
+    statements: ReadonlyArray<{ readonly sql: string; readonly params: ReadonlyArray<unknown> }>
+  ): void => {
+    if (guardWrite("inserting rows")) return
+    const explorer = activeExplorer.current
+    if (!explorer || !tableName) {
+      toasts.push("error", "nothing open to insert into")
+      return
+    }
+    if (explorer.database.engine === "redis" || explorer.database.engine === "rabbitmq") {
+      toasts.push("error", `inserting rows is not supported on a ${explorer.database.engine} connection`)
+      return
+    }
+    if (statements.length === 0) {
+      toasts.push("info", "no rows to insert")
+      return
+    }
+    const table = tableName
+    const count = statements.length
+    Effect.runFork(
+      Effect.gen(function* () {
+        for (const statement of statements) {
+          yield* queryExecutor.execute(explorer.id, statement.sql, statement.params)
+        }
+        toasts.push(
+          "success",
+          count === 1 ? `inserted into ${table}` : `inserted ${count} rows into ${table}`
+        )
+        loadPage(table, offsetRef.current, true)
+      }).pipe(
+        Effect.catch(cause =>
+          Effect.sync(() => {
+            errorLog.append("explorer.insertRows", cause)
+            toasts.push("error", `insert failed: ${describeError(cause)}`)
+          })
+        )
+      )
+    )
+  }
+
+  const insertRow = (statement: {
+    readonly sql: string
+    readonly params: ReadonlyArray<unknown>
+  }): void => insertRows([statement])
+
+  /* Ad-hoc SQL from the `Q` console. Results replace the grid but have no
+     schema, so `resultKind` keeps edit/delete/paging from treating them as a
+     table. History is written whether or not the statement succeeds. */
+  const runQuery = (sql: string): void => {
+    const explorer = activeExplorer.current
+    if (!explorer) {
+      toasts.push("error", "no connection open for a query")
+      return
+    }
+    if (explorer.database.engine === "redis" || explorer.database.engine === "rabbitmq") {
+      toasts.push("error", `SQL queries are not supported on a ${explorer.database.engine} connection`)
+      return
+    }
+    const text = sql.trim()
+    if (text === "") {
+      toasts.push("info", "nothing to run")
+      return
+    }
+    if (readOnly && !isReadOnlySql(text)) {
+      toasts.push("error", "read-only connection — only SELECT/SHOW/EXPLAIN statements are allowed")
+      return
+    }
+
+    const gen = ++generation.current
+    setLoading(true)
+    setError(null)
+    setSearch("")
+    const startedAt = performance.now()
+    const timeoutMs = explorer.connection.queryTimeoutMs
+    const remember = (duration: number) =>
+      configStore.appendQueryHistory(explorer.id, text, Math.round(duration)).pipe(Effect.catch(() => Effect.void))
+
+    const program = Effect.gen(function* () {
+      const result = yield* queryExecutor.execute(explorer.id, text)
+      const duration = performance.now() - startedAt
+      yield* remember(duration)
+      if (gen !== generation.current) return
+      setColumns(result.columns)
+      setRows(result.rows)
+      setTableName("query")
+      setTableInfo(null)
+      setResultKind("query")
+      setTotal(result.rows.length)
+      offsetRef.current = 0
+      setOffset(0)
+      setLoading(false)
+      noteQueryMs(startedAt)
+      toasts.push("success", `query returned ${result.rows.length} row${result.rows.length === 1 ? "" : "s"}`)
+    })
+    const timed = timeoutMs ? program.pipe(Effect.timeout(timeoutMs)) : program
+    const fiber = Effect.runFork(
+      timed.pipe(
+        Effect.catch(cause =>
+          Effect.gen(function* () {
+            yield* remember(performance.now() - startedAt)
+            if (gen !== generation.current) return
+            runningFiber.current = null
+            setLoading(false)
+            const message =
+              (cause as { _tag?: string })._tag === "TimeoutError"
+                ? `query timed out after ${timeoutMs}ms`
+                : describeError(cause)
+            reportError("explorer.runQuery", message, cause)
+          })
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (gen === generation.current) runningFiber.current = null
+          })
+        )
+      )
+    )
+    runningFiber.current = fiber
+  }
+
+  /* Esc while a page or query is in flight. Interrupting the fiber is what
+     actually stops the driver call; the generation bump keeps any late result
+     from painting over the cancelled screen. */
+  const cancelQuery = (): void => {
+    const fiber = runningFiber.current
+    if (!fiber) return
+    runningFiber.current = null
+    generation.current++
+    setLoading(false)
+    Effect.runFork(Fiber.interrupt(fiber))
+    toasts.push("info", "query cancelled")
+  }
+
+  const setSort = (next: SortState | null): void => {
+    table.setSort(next)
+  }
+
   const deleteRows = (rows: ReadonlyArray<Record<string, unknown>>): void => {
+    if (guardWrite("deleting rows")) return
     const explorer = activeExplorer.current
     if (!explorer || !tableName) {
       toasts.push("error", "nothing open to delete from")
@@ -1046,6 +1274,7 @@ export const useExplorer = (): UseExplorerResult => {
   }
 
   const deleteRedisRows = (rows: ReadonlyArray<Record<string, unknown>>): void => {
+    if (guardWrite("deleting rows")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle) {
@@ -1104,6 +1333,7 @@ export const useExplorer = (): UseExplorerResult => {
   }
 
   const deleteRedisKey = (): void => {
+    if (guardWrite("deleting keys")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle) {
@@ -1138,6 +1368,7 @@ export const useExplorer = (): UseExplorerResult => {
   }
 
   const deleteRedisKeyByName = (key: string): void => {
+    if (guardWrite("deleting keys")) return
     const explorer = activeExplorer.current
     const handle = activeHandle.current
     if (!explorer || explorer.database.engine !== "redis" || !handle || !key) {
@@ -1165,6 +1396,43 @@ export const useExplorer = (): UseExplorerResult => {
     )
   }
 
+  /* Light session restore: remember the last connection/table and reopen it
+     once the project tree has loaded. A missing or stale setting is silent. */
+  const restoreAttempted = useRef(false)
+  useEffect(() => {
+    if (restoreAttempted.current || sidebar.items.length === 0) return
+    restoreAttempted.current = true
+    Effect.runFork(
+      Effect.gen(function* () {
+        const raw = yield* configStore.getSetting("session.last")
+        if (!raw) return
+        const parsed = yield* Effect.try(() => JSON.parse(raw) as {
+          projectId?: string
+          connectionId?: string
+          table?: string
+        })
+        if (!parsed.connectionId) return
+        const projectId = parsed.projectId ?? sidebar.items.find(
+          node => node.kind === "connection" && node.refId === parsed.connectionId
+        )?.project?.id
+        if (!projectId) return
+        yield* Effect.sync(() =>
+          jumpToConnection(projectId as ProjectId, parsed.connectionId as ConnectionId, "sidebar", parsed.table)
+        )
+      }).pipe(Effect.catch(() => Effect.void))
+    )
+  }, [sidebar.items.length, configStore])
+
+  useEffect(() => {
+    if (!active || !tableName || resultKind !== "table") return
+    const payload = JSON.stringify({
+      projectId: active.database.projectId,
+      connectionId: active.id,
+      table: tableName,
+    })
+    Effect.runFork(configStore.setSetting("session.last", payload).pipe(Effect.catch(() => Effect.void)))
+  }, [active, tableName, resultKind, configStore])
+
   const result = useMemo<UseExplorerResult>(
     () => ({
       sidebar,
@@ -1185,12 +1453,17 @@ export const useExplorer = (): UseExplorerResult => {
       openRedisKey,
       backToRedisKeys,
       lastQueryMs,
+      readOnly,
+      queryMode: resultKind === "query",
+      sort: table.sort,
       offset,
-      pageSize: PAGE_SIZE,
+      pageSize,
       hasNextPage,
       hasPrevPage,
       nextPage,
       prevPage,
+      setPageSize,
+      setSort,
       search,
       setSearch,
       searchCount: searchedRows.length,
@@ -1210,6 +1483,10 @@ export const useExplorer = (): UseExplorerResult => {
       readRedisText,
       saveRedisText,
       saveRedisRow,
+      insertRow,
+      insertRows,
+      runQuery,
+      cancelQuery,
     }),
     [
       sidebar,
@@ -1230,7 +1507,11 @@ export const useExplorer = (): UseExplorerResult => {
       redisNextToken,
       redisPageIndex,
       lastQueryMs,
+      readOnly,
+      resultKind,
+      table.sort,
       offset,
+      pageSize,
       hasNextPage,
       hasPrevPage,
       searchedRows.length,
@@ -1246,6 +1527,10 @@ export const useExplorer = (): UseExplorerResult => {
       readRedisText,
       saveRedisText,
       saveRedisRow,
+      insertRow,
+      insertRows,
+      runQuery,
+      cancelQuery,
     ]
   )
 

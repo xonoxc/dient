@@ -46,6 +46,19 @@ export function useServices(): AppServices {
   return services
 }
 
+/* `--readonly` is a session-wide guard that stacks on top of each connection's
+   own flag. A context keeps it available to any screen without threading a
+   prop through every component. */
+const ReadOnlyContext = createContext(false)
+
+export function ReadOnlyProvider({ readOnly, children }: { readOnly: boolean; children?: ReactNode }) {
+  return <ReadOnlyContext.Provider value={readOnly}>{children}</ReadOnlyContext.Provider>
+}
+
+export function useReadOnly(): boolean {
+  return useContext(ReadOnlyContext)
+}
+
 export type AppScreen = "explorer" | "settings"
 
 export interface RouterState {
@@ -201,6 +214,8 @@ export interface SessionStatus {
   readonly rowStart?: number
   /** Milliseconds the last page fetch took, once one has landed. */
   readonly lastQueryMs?: number
+  /** The active connection (or the session) refuses writes. */
+  readonly readOnly?: boolean
   readonly hints: ReadonlyArray<string>
 }
 

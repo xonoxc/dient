@@ -93,6 +93,8 @@ export interface UseTableResult {
   readonly move: (delta: -1 | 1) => void
   readonly jump: (position: "first" | "last") => void
   readonly sortBy: (column: string) => void
+  /** Restore a sort (e.g. from per-table view state) without cycling. */
+  readonly setSort: (sort: SortState | null) => void
 }
 
 export const useTable = (
@@ -150,5 +152,6 @@ export const useTable = (
         return null
       })
     },
+    setSort,
   }
 }

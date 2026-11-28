@@ -26,11 +26,13 @@ describe("polish + help", () => {
       expect(frame).toContain("Redis key")
       expect(frame).toContain("TTL")
 
-      /* The whole reference scrolls: the commands live one G away. */
+      /* The whole reference scrolls: the commands live one G away. The
+         commands section is taller than the window now, so the heading may
+         scroll above it; the command rows themselves are the check. */
       await pressKeys(setup, ["SHIFT+g"])
-      const end = await setup.waitForFrame(f => f.includes("COMMANDS"))
-      expect(end).toContain(":e <table>")
-      expect(end).toContain(":q")
+      const end = await setup.waitForFrame(f => f.includes(":e <table>") && f.includes(":q"))
+      expect(end).toContain(":export")
+      expect(end).toContain(":import")
 
       await pressKeys(setup, ["g"])
       await setup.waitForFrame(f => f.includes("EXPLORER"))

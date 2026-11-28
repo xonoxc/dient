@@ -173,13 +173,29 @@ describe("sidebar tree", () => {
         .find(span => span.text.startsWith(" [MYSQL]"))
       expect(badge?.fg.toInts()).toEqual(makeTheme("dark").colors.warning.toInts())
 
-      const sidebarLines = setup
-        .captureCharFrame()
-        .split("\n")
-        .map(line => line.split("│")[0] ?? "")
+      // Sidebar is now wrapped in a bordered box. Extract content from within.
+      const frame = setup.captureCharFrame()
+      const frameLines = frame.split("\n")
+      let inSidebar = false
+      const sidebarContentLines: string[] = []
+      for (const line of frameLines) {
+        if (line.includes("╭─ 1 projects")) {
+          inSidebar = true
+          continue
+        }
+        if (inSidebar && line.startsWith(" ╰")) {
+          break
+        }
+        if (inSidebar) {
+          const parts = line.split("│")
+          if (parts.length >= 3) {
+            sidebarContentLines.push(parts[1] ?? "")
+          }
+        }
+      }
 
-      const longRow = sidebarLines.find(line => line.includes("bearly-secu"))
-      const shortRow = sidebarLines.find(line => line.includes("short"))
+      const longRow = sidebarContentLines.find(line => line.includes("bearly-secu"))
+      const shortRow = sidebarContentLines.find(line => line.includes("short"))
 
       expect(longRow).toBeDefined()
       expect(shortRow).toBeDefined()
@@ -222,11 +238,15 @@ describe("sidebar tree", () => {
     await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: "data.db" })
     const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
     try {
-      const divider = setup
+      const spans = setup
         .captureSpans()
         .lines.flatMap(line => line.spans)
-        .find(span => span.text === "│")
-      expect(divider).toBeDefined()
+      // The sidebar now has a bordered box wrapper, which adds its own │ borders.
+      // The internal SidebarDivider uses the mixed color (80% border into bg).
+      // Find the divider with the mixed gray color (~102,102,102).
+      const matching = spans.filter(span => span.text === "│" && span.fg.toInts()[0] === 102)
+      expect(matching.length).toBeGreaterThan(0)
+      const divider = matching[0]
 
       const colors = makeTheme("dark").colors
       const bg = colors.bg.toInts()

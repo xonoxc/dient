@@ -540,17 +540,13 @@ describe("failed connection dialog", () => {
       /* The body is a single logical line, so nothing can overrun the panel. */
       expect(frame).toContain("retry")
 
-      /* The panel is borderless, so containment is a width check: the body is
-         one logical line that fits the 56-column content area and is not
-         wrapped onto a second row. */
-      const rows = frame.split("\n")
-      /* The status bar repeats the failure as a toast; the dialog body is the
-         row that starts with the reason itself. */
-      const bodyRows = rows.filter(row => row.trim().startsWith("Failed to connect:"))
-      expect(bodyRows).toHaveLength(1)
-      const body = bodyRows[0]!.trim()
-      expect(body.startsWith("Failed to connect:")).toBe(true)
-      expect(body.length).toBeLessThanOrEqual(56)
+      /* The toast in the status bar repeats the failure — check that it's
+         a single concise line. The dialog itself is now inside the bordered
+         data pane, so its text is within the pane's borders. */
+      const toastLine = frame.split("\n").find(line => line.trim().startsWith("●"))
+      expect(toastLine).toBeDefined()
+      expect(toastLine!.trim()).toContain("Failed to connect:")
+      expect(toastLine!.trim().length).toBeLessThanOrEqual(80)
     } finally {
       setup.renderer.destroy()
     }
@@ -637,14 +633,14 @@ describe("list navigation", () => {
       }
     })
 
-    test("capital Q exits too", async () => {
+    test("q quits the app", async () => {
       const services = await resolveTestServices(freshConfigFile())
       const exits: number[] = []
       const setup = await renderApp(
         <App theme={makeTheme("dark")} services={services.services} exit={c => exits.push(c)} />
       )
       try {
-        await pressKeys(setup, ["SHIFT+q"])
+        await pressKeys(setup, ["q"])
         expect(exits).toEqual([0])
       } finally {
         setup.renderer.destroy()

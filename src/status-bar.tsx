@@ -40,6 +40,8 @@ export interface StatusBarProps {
   readonly hints?: ReadonlyArray<string>
   /** App version, shown after the brand (`dient v0.1.0`). */
   readonly version?: string
+  /** Session or connection is read-only; shown as a warning badge. */
+  readonly readOnly?: boolean
 }
 
 const MODE_LABEL: Record<VimMode, string> = {
@@ -110,6 +112,10 @@ export function StatusBar(props: StatusBarProps) {
      zones past the edge and clipped the trailing gap. */
   const mode = MODE_LABEL[props.mode]
   const brand = props.version ? `${BRAND} v${props.version}` : BRAND
+  /* Read-only is a safety state, not a location: it sits next to the brand
+     where it is read before the table name. The brackets make it visible
+     without a background that would fight the terminal palette. */
+  const readOnly = props.readOnly ? " [read-only] " : ""
 
   const location = [props.connection, props.database].filter(Boolean).join("@")
   const locationText = location ? (props.engine ? `${location} · ${props.engine}` : location) : ""
@@ -137,7 +143,8 @@ export function StatusBar(props: StatusBarProps) {
      query cost is visible, and on a paged table it is what tells a user whether
      Ctrl+f will feel instant. */
   let latency = props.lastQueryMs !== undefined ? ` ${formatQueryMs(props.lastQueryMs)} ` : ""
-  const baseFixed = mode.length + 1 + brand.length + (rightBits ? 1 + rightBits.length : 0) + EDGE_GAP
+  const baseFixed =
+    mode.length + 1 + brand.length + readOnly.length + (rightBits ? 1 + rightBits.length : 0) + EDGE_GAP
   const fits = (hintsText: string, latencyText: string): boolean =>
     baseFixed + latencyText.length + (hintsText ? hintsText.length + 1 : 0) <= strip
 
@@ -166,6 +173,7 @@ export function StatusBar(props: StatusBarProps) {
     <box height={1} flexDirection="row" alignItems="center">
       <text fg={modeColor}>{` ${mode} `}</text>
       <text fg={c.textMuted}>{brand}</text>
+      {readOnly ? <text fg={c.warning}>{readOnly}</text> : null}
       {mid ? <text fg={c.text}>{` ${mid}`}</text> : null}
       <box flexGrow={1} />
       {hints ? <text fg={c.textMuted}>{` ${hints}`}</text> : null}
