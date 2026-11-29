@@ -28,10 +28,19 @@ the table, and the keyboard never leaves them.
   `column: value` pairs and reads the edits back on save.
 - **Linewise yank** — `V` then `j`/`k` then `y` copies whole rows to the system
   clipboard, one block per row, comments stripped.
-- **Pager, filter, search** — `Ctrl+f`/`Ctrl+b` page 200 rows at a time, `/`
-  filters the page, `n`/`N` walk the matches.
+- **Pager, filter, search** — `Ctrl+f`/`Ctrl+b` page rows at a time, `/`
+  filters the page, `n`/`N` walk the matches, and `]`/`[` sort by column.
+- **SQL console** — `Q` opens a multi-line buffer; `Ctrl+Enter` runs it and
+  reuses the grid for the result. History is kept per connection.
+- **Insert and duplicate** — `o` adds a row, `O` duplicates the current one,
+  both through the same `$EDITOR` `column: value` form as edits.
+- **Export and import** — `:export csv|tsv|json|insert` writes the current rows;
+  `:import <file.csv>` inserts them; `:copy` yanks in any of those formats.
+- **Read-only guard** — `--readonly` or a per-connection flag blocks writes,
+  deletes, imports, and non-SELECT console statements.
 - **Connection management** — projects, databases and connections, with a live
-  "test connection" probe and a confirmation before any delete.
+  "test connection" probe, TLS CA/client-certificate paths, and a confirmation
+  before any delete.
 - **Redis browsing and editing** — `SCAN`-based keyspace, type-aware key views:
   strings and RedisJSON as wrapped text, hashes/lists/sets/sorted sets as
   tables, and streams as timestamped cards. `i` renames keys, edits string and
@@ -112,8 +121,9 @@ Then, in the app:
 3. `t` tests the connection and `Enter` saves. On a project or database row,
    `e` edits it: projects get a name field, databases get every connection
    setting (name, host, port, user, password, database/file, engine, TLS).
-   Use `Tab` / `Shift+Tab` to move between fields. `r` renames, and `Shift+E`
-   returns to the explorer.
+   With TLS on, the form also takes CA / client-certificate / client-key file
+   paths. Use `Tab` / `Shift+Tab` to move between fields. `r` renames, and
+   `Shift+E` returns to the explorer.
 4. `Enter` on a database connects and opens its first table.
 
 ## Sample Docker stack
@@ -195,16 +205,19 @@ The rule is the same on every screen with more than one pane.
 | `h` / `l` | Scroll columns left / right |
 | ← / → | Previous / next column |
 | `Enter` | Open a Redis key, or preview the row |
-| `Esc` | Leave an open Redis key for the keyspace |
+| `Esc` | Leave an open Redis key for the keyspace; cancel a running query |
 | `i` | Edit the current row/value in `$EDITOR` (Redis: rename a key in the keyspace) |
+| `o` / `O` | Insert a new row / duplicate the current row |
 | `r` | Reload the current table or Redis value |
-| `q` / `Q` | Quit (normal mode) |
+| `q` | Quit (normal mode) |
+| `Q` | Open the SQL console (`Ctrl+Enter` run, `Esc` close) |
 | `e` | View the full cell value |
 | `D` | Show the table schema as a column grid, then key/index/foreign-key sections and the DDL |
 | `V` | Start a row selection |
 | `y` | Copy the selection to the clipboard |
 | `/` | Filter the current page |
 | `n` / `N` | Next / previous match |
+| `]` / `[` | Sort the next / previous column (asc → desc → off) |
 | `Ctrl+f` / `Ctrl+b` | Next / previous page |
 | `Tab` | Next connection |
 | `Space` | Open the quick finder |
@@ -297,6 +310,13 @@ Type `:` for the command line.
 | `:connect <name>` | Switch database |
 | `:refresh` | Reload the current table |
 | `:schema` | Show the table schema |
+| `:export <fmt> [file]` | Write rows as csv/tsv/json/insert |
+| `:import <file.csv>` | Insert CSV rows into the open table |
+| `:copy <fmt>` | Copy the selection as csv/tsv/json/insert |
+| `:history` | Show this connection's query history |
+| `:logs` | Show the error log |
+| `:pagesize <n>` | Rows per page (10–5000) |
+| `:theme dark\|light\|auto` | Override the terminal theme |
 | `:redis <command>` | Run a Redis command and show the reply |
 | `:upgrade` | Install the pending update |
 | `:ignore-update` | Skip the pending update |
@@ -312,7 +332,7 @@ Type `:` for the command line.
 
 | Path | Contents |
 | --- | --- |
-| `~/.dient/config.db` | Projects, databases, connections. A SQLite file, migrated in place on open. |
+| `~/.dient/config.db` | Projects, databases, connections, query history, settings, and the last session. A SQLite file, migrated in place on open. |
 | `~/.dient/error.log` | One line per unexpected failure, tail-capped at 2000 lines. Logging never blocks or crashes the UI. |
 
 ### A note on the clipboard
