@@ -6,8 +6,10 @@
  * opens help) live here; screen-specific keys live in the screens.
  */
 import { useKeyboard, useTerminalDimensions } from "@opentui/react"
+import { useCallback, useEffect, useState } from "react"
+import { Effect } from "effect"
 import { useTheme } from "@/theme-context"
-import type { ThemeService } from "@/theme"
+import { makeTheme, resolveThemeMode, type ThemeMode, type ThemeService } from "@/theme"
 import { ThemeProvider } from "@/theme-context"
 import {
   CommandLineProvider,
@@ -59,8 +61,27 @@ export default function App({
   readonly readOnly?: boolean
   readonly exit?: (code: number) => void
 }) {
+  /* The terminal-detected theme is the starting point; a stored `theme.mode`
+     overrides it and `:theme` can change it live. The palette is carried over
+     so switching mode keeps the terminal's own ANSI colors. */
+  const [activeTheme, setActiveTheme] = useState(theme)
+  const setThemeMode = useCallback(
+    (mode: "auto" | ThemeMode) => {
+      setActiveTheme(makeTheme(resolveThemeMode(mode === "auto" ? undefined : mode, theme.mode), theme.palette))
+    },
+    [theme]
+  )
+  useEffect(() => {
+    Effect.runFork(
+      Effect.gen(function* () {
+        const stored = yield* services.configStore.getSetting("theme.mode")
+        setActiveTheme(makeTheme(resolveThemeMode(stored, theme.mode), theme.palette))
+      }).pipe(Effect.catch(() => Effect.void))
+    )
+  }, [services.configStore, theme])
+
   return (
-    <ThemeProvider theme={theme}>
+    <ThemeProvider theme={activeTheme}>
       <ServicesProvider services={services}>
         <ReadOnlyProvider readOnly={readOnly}>
           <RouterProvider exit={exit}>
@@ -73,7 +94,7 @@ export default function App({
                         <SidebarMemoryProvider>
                           <TextInputProvider>
                             <UpdateProvider>
-                              <Shell />
+                              <Shell onTheme={setThemeMode} />
                             </UpdateProvider>
                           </TextInputProvider>
                         </SidebarMemoryProvider>
@@ -97,7 +118,7 @@ interface ShellCommand {
   readonly run: (text: string) => void
 }
 
-function Shell() {
+function Shell({ onTheme }: { readonly onTheme: (mode: "auto" | ThemeMode) => void }) {
   const theme = useTheme()
   const c = theme.colors
   const router = useRouter()
@@ -108,6 +129,7 @@ function Shell() {
   const globalReadOnly = useReadOnly()
   const bus = useCommandBus()
   const toasts = useToasts()
+  const { configStore } = useServices()
 
   const commands: ReadonlyArray<ShellCommand> = [
     {
@@ -127,6 +149,17 @@ function Shell() {
       help: ":explorer — back to browsing",
       match: text => text.trim() === "explorer",
       run: () => router.setScreen("explorer"),
+    },
+    {
+      id: "theme",
+      help: ":theme dark|light|auto — override the terminal theme",
+      match: text => /^theme\s+(dark|light|auto)$/.test(text.trim()),
+      run: text => {
+        const mode = text.trim().split(/\s+/)[1] as "dark" | "light" | "auto"
+        onTheme(mode)
+        Effect.runFork(configStore.setSetting("theme.mode", mode).pipe(Effect.catch(() => Effect.void)))
+        toasts.push("info", `theme: ${mode}`)
+      },
     },
     {
       id: "help",

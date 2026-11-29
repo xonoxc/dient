@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
 import { ansi256IndexToRgb, RGBA } from "@opentui/core"
-import { DEFAULT_THEME_MODE, Theme, makeTheme } from "@/theme"
+import { DEFAULT_THEME_MODE, Theme, makeTheme, resolveThemeMode } from "@/theme"
 import type { ThemeDetector, ThemeService } from "@/theme"
 
 const resolveTheme = (detector: ThemeDetector): Promise<ThemeService> =>
@@ -202,5 +202,18 @@ describe("Theme real-ANSI-palette probing", () => {
   test("a renderer with no palette probe keeps the standard ANSI colors", async () => {
     const theme = await resolveTheme({ themeMode: "dark" })
     expect(theme.colors.accent.toInts()).toEqual([...ansi256IndexToRgb(12), 255])
+  })
+})
+
+describe("resolveThemeMode", () => {
+  test("a stored dark/light override wins over detection", () => {
+    expect(resolveThemeMode("light", "dark")).toBe("light")
+    expect(resolveThemeMode("dark", "light")).toBe("dark")
+  })
+
+  test("auto or an unknown stored value keeps the detected mode", () => {
+    expect(resolveThemeMode("auto", "light")).toBe("light")
+    expect(resolveThemeMode(undefined, "dark")).toBe("dark")
+    expect(resolveThemeMode("solarized", "light")).toBe("light")
   })
 })

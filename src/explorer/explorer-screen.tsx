@@ -148,9 +148,6 @@ export function ExplorerScreen() {
   const vim = useVimMode(explorer.table.sortedRows.length)
   const vimMode = vim.mode
 
-  /* Column cursor: rows are inspected whole, so this only scrolls a column into view. */
-  const [editColumn, setEditColumn] = useState(0)
-
   /* A flag, not a captured row: the preview follows the cursor and survives saves. */
   const [previewOpen, setPreviewOpen] = useState(false)
 
@@ -1197,7 +1194,7 @@ export function ExplorerScreen() {
       toasts.push("info", "no columns to sort")
       return
     }
-    const activeIndex = Math.min(Math.max(editColumn, 0), columns.length - 1)
+    const activeIndex = Math.min(Math.max(explorer.activeColumn, 0), columns.length - 1)
     const current = explorer.table.sort
     const currentIndex = current ? columns.findIndex(column => column.name === current.column) : -1
 
@@ -1218,7 +1215,7 @@ export function ExplorerScreen() {
 
     lastSortDirectionRef.current = direction
     lastSortIndexRef.current = target
-    setEditColumn(target)
+    explorer.setActiveColumn(target)
     explorer.table.sortBy(columns[target]!.name)
   }
 
@@ -1497,7 +1494,7 @@ export function ExplorerScreen() {
   /* The active cell the `e` viewer shows: cursor row, column cursor. Clamped
      like the grid's own `activeColumn` so the two can never disagree. */
   const viewerColumn =
-    explorer.table.columns[Math.min(editColumn, Math.max(explorer.table.columns.length - 1, 0))]?.name ??
+    explorer.table.columns[Math.min(explorer.activeColumn, Math.max(explorer.table.columns.length - 1, 0))]?.name ??
     explorer.table.columns[0]?.name ??
     null
   const viewerRow = previewRow
@@ -1796,11 +1793,11 @@ export function ExplorerScreen() {
         return
       }
       if (key === "h" || key === "left") {
-        setEditColumn(current => Math.max(0, current - 1))
+        explorer.setActiveColumn(current => Math.max(0, current - 1))
         return
       }
       if (key === "l" || key === "right") {
-        setEditColumn(current => Math.min(Math.max(explorer.table.columns.length - 1, 0), current + 1))
+        explorer.setActiveColumn(current => Math.min(Math.max(explorer.table.columns.length - 1, 0), current + 1))
         return
       }
       if (key === "\u001b" || key === "Escape" || key === "escape" || key === "q" || key === "Q") {
@@ -2066,11 +2063,11 @@ export function ExplorerScreen() {
       /* Plain h/l scroll the columns (like the arrow keys below) instead of
          switching panes, so a wide table is navigable without the mouse. */
       if (key === "h") {
-        setEditColumn(current => Math.max(0, current - 1))
+        explorer.setActiveColumn(current => Math.max(0, current - 1))
         return
       }
       if (key === "l") {
-        setEditColumn(current => Math.min(Math.max(explorer.table.columns.length - 1, 0), current + 1))
+        explorer.setActiveColumn(current => Math.min(Math.max(explorer.table.columns.length - 1, 0), current + 1))
         return
       }
       if (key === "S") {
@@ -2082,11 +2079,11 @@ export function ExplorerScreen() {
         return
       }
       if (key === "right") {
-        setEditColumn(current => Math.min(Math.max(explorer.table.columns.length - 1, 0), current + 1))
+        explorer.setActiveColumn(current => Math.min(Math.max(explorer.table.columns.length - 1, 0), current + 1))
         return
       }
       if (key === "left") {
-        setEditColumn(current => Math.max(0, current - 1))
+        explorer.setActiveColumn(current => Math.max(0, current - 1))
         return
       }
       if (key === "i") {
@@ -2275,7 +2272,7 @@ export function ExplorerScreen() {
                   viewportRows={viewportRows}
                   availableWidth={Math.max(0, dataWidth - 2)}
                   empty={redisKeyspace ? "no keys" : "no rows"}
-                  activeColumn={explorer.table.columns[editColumn]?.name ?? explorer.table.columns[0]?.name}
+                  activeColumn={explorer.table.columns[explorer.activeColumn]?.name ?? explorer.table.columns[0]?.name}
                   columnFocus={focus === "table"}
                   highlight={explorer.search.trim() || undefined}
                   selection={selectedRange}

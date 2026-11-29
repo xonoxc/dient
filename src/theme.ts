@@ -64,6 +64,9 @@ export interface ThemeService {
   readonly mode: ThemeMode
   readonly colors: ThemeColors
   readonly color: <K extends keyof ThemeColors>(token: K) => ThemeColors[K]
+  /** The terminal palette the colors were built from, so a mode change can
+      rebuild the same palette instead of falling back to ANSI defaults. */
+  readonly palette?: TerminalPalette
 }
 
 export class Theme extends Context.Service<Theme, ThemeService>()("Theme") {}
@@ -207,8 +210,15 @@ export const makeTheme = (mode: ThemeMode, palette?: TerminalPalette): ThemeServ
     mode,
     colors,
     color: token => colors[token],
+    ...(palette ? { palette } : {}),
   }
 }
+
+/** A stored override wins over the terminal-detected mode. */
+export const resolveThemeMode = (
+  stored: string | undefined,
+  detected: ThemeMode
+): ThemeMode => (stored === "dark" || stored === "light" ? stored : detected)
 
 const normalizeMode = (mode: ThemeMode | null | undefined): ThemeMode =>
   mode === "dark" || mode === "light" ? mode : DEFAULT_THEME_MODE

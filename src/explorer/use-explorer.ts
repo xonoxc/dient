@@ -23,6 +23,7 @@ import { formatTtl } from "@/redis/format"
 import type { RedisKeyDraft, RedisKeyInfo, RedisPage, RedisRowUpdate } from "@/redis/types"
 import { useTable, type SortState, type UseTableResult } from "@/table/use-table"
 import { formatCell } from "@/table/use-table"
+import { parseTableViewState, serializeTableViewState, tableViewKey } from "@/explorer/view-state"
 
 export type PanelFocus = "sidebar" | "table"
 
@@ -89,6 +90,9 @@ export interface UseExplorerResult {
   readonly setPageSize: (size: number) => void
   /** Restore a sort without cycling through asc/desc. */
   readonly setSort: (sort: SortState | null) => void
+  /** Column the horizontal cursor is on; persisted per table. */
+  readonly activeColumn: number
+  readonly setActiveColumn: (next: number | ((current: number) => number)) => void
   readonly search: string
   readonly setSearch: (query: string) => void
   readonly searchCount: number
@@ -220,6 +224,10 @@ export const useExplorer = (): UseExplorerResult => {
      there read as a missing feature rather than "no query yet". */
   const noteQueryMs = (startedAt: number) => setLastQueryMs(performance.now() - startedAt)
   const [search, setSearch] = useState("")
+  /* Column cursor: rows are inspected whole, so this only scrolls a column
+     into view. Kept here rather than in the screen so it can be persisted
+     with the rest of the per-table view state. */
+  const [activeColumn, setActiveColumnState] = useState(0)
   /* Bumping this re-polls the sidebar status dots. A failed connect neither
      changes the tree nor `active`, so without it the dot would stay ○ forever. */
   const [statusPoll, setStatusPoll] = useState(0)
@@ -1219,6 +1227,13 @@ export const useExplorer = (): UseExplorerResult => {
     table.setSort(next)
   }
 
+  const clampColumn = (index: number): number =>
+    Math.max(0, Math.min(Math.max(columns.length - 1, 0), Math.floor(index)))
+
+  const setActiveColumn = (next: number | ((current: number) => number)): void => {
+    setActiveColumnState(current => clampColumn(typeof next === "function" ? next(current) : next))
+  }
+
   const deleteRows = (rows: ReadonlyArray<Record<string, unknown>>): void => {
     if (guardWrite("deleting rows")) return
     const explorer = activeExplorer.current
@@ -1433,6 +1448,60 @@ export const useExplorer = (): UseExplorerResult => {
     Effect.runFork(configStore.setSetting("session.last", payload).pipe(Effect.catch(() => Effect.void)))
   }, [active, tableName, resultKind, configStore])
 
+  /* Per-table view state: sort, filter, and active column. Redis views are
+     page-local and RabbitMQ has no grid, so only SQL tables persist. */
+  const viewKey =
+    active && tableName && resultKind === "table" &&
+    active.database.engine !== "redis" && active.database.engine !== "rabbitmq"
+      ? tableViewKey(active.id, tableName)
+      : null
+  /* Null until the stored view for `viewKey` has been applied. The save effect
+     checks it so the previous table's sort is not written under the new key
+     between the table load and the restore. */
+  const viewRestoredRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!viewKey) {
+      viewRestoredRef.current = null
+      return undefined
+    }
+    let cancelled = false
+    viewRestoredRef.current = null
+    Effect.runFork(
+      Effect.gen(function* () {
+        const raw = yield* configStore.getSetting(viewKey)
+        if (cancelled) return
+        const view = parseTableViewState(raw)
+        table.setSort(view?.sort ?? null)
+        setSearch(view?.search ?? "")
+        setActiveColumnState(clampColumn(view?.activeColumn ?? 0))
+        viewRestoredRef.current = viewKey
+      }).pipe(
+        Effect.catch(() =>
+          Effect.sync(() => {
+            if (cancelled) return
+            table.setSort(null)
+            setSearch("")
+            setActiveColumnState(0)
+            viewRestoredRef.current = viewKey
+          })
+        )
+      )
+    )
+    return () => {
+      cancelled = true
+    }
+    /* `table` and `clampColumn` are render closures; only the identity of the
+       table being viewed should trigger a restore. */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewKey, configStore])
+
+  useEffect(() => {
+    if (!viewKey || viewRestoredRef.current !== viewKey) return
+    const payload = serializeTableViewState({ sort: table.sort, search, activeColumn })
+    Effect.runFork(configStore.setSetting(viewKey, payload).pipe(Effect.catch(() => Effect.void)))
+  }, [viewKey, table.sort, search, activeColumn, configStore])
+
   const result = useMemo<UseExplorerResult>(
     () => ({
       sidebar,
@@ -1464,6 +1533,8 @@ export const useExplorer = (): UseExplorerResult => {
       prevPage,
       setPageSize,
       setSort,
+      activeColumn,
+      setActiveColumn,
       search,
       setSearch,
       searchCount: searchedRows.length,
@@ -1510,6 +1581,10 @@ export const useExplorer = (): UseExplorerResult => {
       readOnly,
       resultKind,
       table.sort,
+      activeColumn,
+      setActiveColumn,
+      search,
+      setSearch,
       offset,
       pageSize,
       hasNextPage,

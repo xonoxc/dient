@@ -93,6 +93,7 @@ const COMMANDS: ReadonlyArray<Binding> = [
   [":history", "show this connection's query history"],
   [":logs", "show the error log"],
   [":pagesize <n>", "rows per page (10–5000)"],
+  [":theme dark|light|auto", "override the terminal theme"],
   [":redis <command>", "run a Redis command"],
   [":upgrade", "install pending update"],
   [":ignore-update", "skip pending update"],

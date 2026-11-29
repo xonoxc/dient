@@ -8,10 +8,16 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Database as SqliteDatabase } from "bun:sqlite"
+import { Effect } from "effect"
 import App from "@/app"
 import { makeTheme } from "@/theme"
 import { pressKeys, renderApp, waitForFrameDriven } from "@test/support/render-ui"
 import { freshConfigFile, freshSqliteDataFile, resolveTestServices, seedProject } from "@test/support/services-fixture"
+import {
+  parseTableViewState,
+  serializeTableViewState,
+  tableViewKey,
+} from "@/explorer/view-state"
 
 const TMP_ROOT = mkdtempSync(join(tmpdir(), "dient-features-"))
 
@@ -108,6 +114,125 @@ describe("explorer feature integration", () => {
       const all = rows(dataPath)
       expect(all).toHaveLength(4)
       expect(all[3]).toEqual({ id: 4, name: "dave", email: "dave@example.com" })
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("per-table view state persists sort, filter, and active column", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    const seeded = await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    const key = tableViewKey(seeded.connection.id, "users")
+    const expected = { sort: { column: "id", dir: "desc" as const }, search: "bob", activeColumn: 1 }
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      await pressKeys(setup, ["2"])
+      await pressKeys(setup, ["]"])
+      await setup.waitForFrame(f => f.includes("ID ▲"))
+      await pressKeys(setup, ["]"])
+      await setup.waitForFrame(f => f.includes("ID ▼"))
+      await pressKeys(setup, ["/", ..."bob", "RETURN"])
+      await setup.waitForFrame(f => f.includes("1 matches"))
+      await pressKeys(setup, ["l"])
+
+      let stored = null
+      for (let attempt = 0; attempt < 100; attempt++) {
+        stored = parseTableViewState(await Effect.runPromise(services.store.getSetting(key)))
+        if (JSON.stringify(stored) === JSON.stringify(expected)) break
+        await Bun.sleep(10)
+      }
+      expect(stored).toEqual(expected)
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("a stored view state restores sort, filter, and active column", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    const seeded = await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    await Effect.runPromise(
+      services.store.setSetting(
+        tableViewKey(seeded.connection.id, "users"),
+        serializeTableViewState({ sort: { column: "id", dir: "desc" }, search: "bob", activeColumn: 1 })
+      )
+    )
+
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await pressKeys(setup, ["RETURN"])
+      await setup.waitForFrame(f => f.includes("○ main"))
+      await pressKeys(setup, ["j", "RETURN"])
+      await setup.waitForFrame(f => f.includes("ID ▼") && f.includes("bob@example.com"))
+      /* The filter hint lives in the table pane's status line. */
+      await pressKeys(setup, ["2"])
+      await setup.waitForFrame(f => f.includes("1 matches"))
+
+      /* The active column is drawn brighter than the other headers. */
+      const nameHeader = setup
+        .captureSpans()
+        .lines.flatMap(line => line.spans)
+        .find(span => span.text.startsWith("NAME"))
+      expect(nameHeader).toBeDefined()
+      expect(nameHeader!.fg.toInts()).toEqual(makeTheme("dark").colors.textBright.toInts())
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test(":theme light applies the light theme and persists the override", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      await pressKeys(setup, command("theme light"))
+      await waitForFrameDriven(setup, f => f.includes("theme: light"))
+
+      /* The table header paints `bgSurface`, which drifts toward a light tint
+         in dark mode and a dark tint in light mode. Finding the light value
+         proves the whole tree re-rendered, not just the toast. */
+      const lightSurface = makeTheme("light").colors.bgSurface.toInts()
+      const spans = setup.captureSpans().lines.flatMap(line => line.spans)
+      expect(spans.some(span => JSON.stringify(span.bg.toInts()) === JSON.stringify(lightSurface))).toBe(true)
+
+      let stored: string | undefined
+      for (let attempt = 0; attempt < 100; attempt++) {
+        stored = await Effect.runPromise(services.store.getSetting("theme.mode"))
+        if (stored === "light") break
+        await Bun.sleep(10)
+      }
+      expect(stored).toBe("light")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("a stored theme override is applied on launch", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
+    await Effect.runPromise(services.store.setSetting("theme.mode", "light"))
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      const lightSurface = makeTheme("light").colors.bgSurface.toInts()
+      const hasLightSurface = () =>
+        setup
+          .captureSpans()
+          .lines.flatMap(line => line.spans)
+          .some(span => JSON.stringify(span.bg.toInts()) === JSON.stringify(lightSurface))
+      for (let attempt = 0; attempt < 50 && !hasLightSurface(); attempt++) await Bun.sleep(10)
+      expect(hasLightSurface()).toBe(true)
     } finally {
       setup.renderer.destroy()
     }
