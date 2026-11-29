@@ -40,7 +40,7 @@ describe("error handling", () => {
       await pressKeys(setup, ["n"])
       await setup.waitForFrame(f => !f.includes("retry"))
       const frame = setup.captureCharFrame()
-      expect(frame).toContain("PROJECTS")
+      expect(frame).toContain("projects")
       expect(frame).toContain("▾ demo")
     } finally {
       setup.renderer.destroy()

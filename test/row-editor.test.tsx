@@ -39,7 +39,7 @@ async function openUsers(setup: Awaited<ReturnType<typeof renderApp>>) {
   await pressKeys(setup, ["RETURN"])
   await setup.waitForFrame(f => f.includes("○ main"))
   await pressKeys(setup, ["j", "RETURN"])
-  await setup.waitForFrame(f => f.includes("▌ USERS") && f.includes("alice"))
+  await setup.waitForFrame(f => f.includes("USERS") && f.includes("alice"))
 }
 
 describe("$EDITOR row editing", () => {
@@ -121,7 +121,7 @@ describe("$EDITOR row editing", () => {
       await pressKeys(setup, ["RETURN"])
       await setup.waitForFrame(f => f.includes("○ main"))
       await pressKeys(setup, ["j", "RETURN"])
-      await setup.waitForFrame(f => f.includes("▌ NOTES") && f.includes("hello"))
+      await setup.waitForFrame(f => f.includes("2 NOTES") && f.includes("hello"))
       await pressKeys(setup, ["i"])
       await setup.waitForFrame(f => f.includes("no primary key"))
     } finally {
@@ -253,7 +253,7 @@ describe("editing a paged table", () => {
       await pressKeys(setup, ["RETURN"])
       await setup.waitForFrame(f => f.includes("○ main"))
       await pressKeys(setup, ["j", "RETURN"])
-      await setup.waitForFrame(f => f.includes("▌ GAMES") && f.includes("1-200 of 450"))
+      await setup.waitForFrame(f => f.includes("2 GAMES") && f.includes("1-200 of 450"))
 
       /* Page to page 3 (rows 401-450) and move onto row id 402. */
       await pressKeys(setup, ["2"])

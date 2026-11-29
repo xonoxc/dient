@@ -324,8 +324,8 @@ describe("pane focus", () => {
       const sidebarFrame = setup.captureCharFrame()
       expect(sidebarFrame).toContain("Enter open")
       /* the panes wear their left-to-right numbers, so 1/2 are self-describing */
-      expect(sidebarFrame).toContain("1 PROJECTS")
-      expect(sidebarFrame).toContain("2 ▌ USERS")
+      expect(sidebarFrame).toContain("1 projects")
+      expect(sidebarFrame).toContain("2 USERS")
 
       await pressKeys(setup, ["2"])
       await setup.waitForFrame(f => f.includes("Enter preview"))

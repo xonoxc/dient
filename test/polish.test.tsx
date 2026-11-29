@@ -39,7 +39,7 @@ describe("polish + help", () => {
 
       await pressKeys(setup, ["ESCAPE"])
       await setup.waitForFrame(f => !f.includes("keybindings"))
-      expect(setup.captureCharFrame()).toContain("PROJECTS")
+      expect(setup.captureCharFrame()).toContain("projects")
     } finally {
       setup.renderer.destroy()
     }

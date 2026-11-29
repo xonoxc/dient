@@ -63,7 +63,7 @@ describe("explorer screen", () => {
     try {
       await expandToConnection(setup)
       const frame = setup.captureCharFrame()
-      expect(frame).toContain("▌ USERS")
+      expect(frame).toContain("USERS")
       expect(frame).toContain("alice")
       expect(frame).toContain("main · sqlite")
     } finally {
@@ -217,22 +217,22 @@ describe("explorer screen", () => {
     const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
     try {
       await expandToConnection(setup)
-      expect(setup.captureCharFrame()).toContain("PROJECTS")
+      expect(setup.captureCharFrame()).toContain("projects")
 
       await pressKeys(setup, ["\\"])
-      const hidden = await setup.waitForFrame(f => !f.includes("PROJECTS") && f.includes("USERS"))
+      const hidden = await setup.waitForFrame(f => !f.includes("projects") && f.includes("USERS"))
       expect(hidden).toContain("alice")
 
       /* Hiding the pane the cursor was in hands the keyboard to the data. */
       const paneTwo = setup
         .captureSpans()
         .lines.flatMap(line => line.spans)
-        .find(span => span.text.startsWith("2 ▌"))
+        .find(span => /2 (USERS|ORDERS|GAMES|ITEMS|NOTES)/.test(span.text))
       expect(paneTwo).toBeDefined()
       expect(paneTwo!.fg.toInts()).toEqual(makeTheme("dark").colors.accent.toInts())
 
       await pressKeys(setup, ["\\"])
-      await setup.waitForFrame(f => f.includes("PROJECTS") && f.includes("USERS"))
+      await setup.waitForFrame(f => f.includes("projects") && f.includes("USERS"))
     } finally {
       setup.renderer.destroy()
     }
@@ -343,12 +343,12 @@ describe("explorer screen", () => {
       await expandToConnectionAnyTable(setup)
       const frame = setup.captureCharFrame()
       /* The open table is the single tab. */
-      expect(frame).toMatch(/▌ (USERS|ORDERS)/)
+      expect(frame).toMatch(/2 (USERS|ORDERS)/)
       /* Every other table is reachable in the sidebar, not the top bar. */
       expect(frame).toContain("▸ users")
       expect(frame).toContain("▸ orders")
       /* Exactly one tab marker, so nothing is laid out side by side. */
-      expect(frame.split("▌").length - 1).toBe(1)
+      expect(frame.match(/╭─ 2 (USERS|ORDERS)/g)?.length ?? 0).toBe(1)
     } finally {
       setup.renderer.destroy()
     }
@@ -375,7 +375,7 @@ describe("explorer screen", () => {
       await pressKeys(setup, ["RETURN"])
       await setup.waitForFrame(f => f.includes("▾ beta") && f.includes("○ app"))
       await pressKeys(setup, ["j", "RETURN"])
-      await setup.waitForFrame(f => f.includes("▌ ORDERS") && f.includes("iphone"))
+      await setup.waitForFrame(f => f.includes("2 ORDERS") && f.includes("iphone"))
       const beta = setup.captureCharFrame()
       expect(beta).toContain("app · sqlite")
       expect(beta).not.toContain("alice")
@@ -389,7 +389,7 @@ describe("explorer screen", () => {
       /* Tab wraps around to the first connection: main connects and its data
          lands in the strip (it is not the active connection, yet) */
       await pressKeys(setup, ["TAB"])
-      await setup.waitForFrame(f => f.includes("▌ USERS") && f.includes("alice"))
+      await setup.waitForFrame(f => f.includes("USERS") && f.includes("alice"))
       const back = setup.captureCharFrame()
       expect(back).toContain("main · sqlite")
       expect(back).not.toContain("iphone")
@@ -436,7 +436,7 @@ describe("row paging", () => {
     await pressKeys(rendered, ["RETURN"])
     await rendered.waitForFrame(f => f.includes("▾ demo") && f.includes("○ main"))
     await pressKeys(rendered, ["j", "RETURN"])
-    await rendered.waitForFrame(f => f.includes("▌ GAMES"))
+    await rendered.waitForFrame(f => f.includes("2 GAMES"))
     return rendered
   }
 
@@ -579,7 +579,7 @@ describe("list navigation", () => {
       await pressKeys(setup, ["RETURN"])
       await setup.waitForFrame(f => f.includes("▾ demo") && f.includes("○ main"))
       await pressKeys(setup, ["j", "RETURN"])
-      await setup.waitForFrame(f => f.includes("▌ ITEMS") && f.includes("echo"))
+      await setup.waitForFrame(f => f.includes("2 ITEMS") && f.includes("echo"))
       await pressKeys(setup, ["2"])
 
       /* The cursor starts on the first row, not the last. */
@@ -610,7 +610,7 @@ describe("list navigation", () => {
       await setup.waitForFrame(f => f.includes("▾ demo") && f.includes("○ main"))
 
       await pressKeys(setup, ["SHIFT+g", "RETURN"])
-      await setup.waitForFrame(f => f.includes("▌ USERS"))
+      await setup.waitForFrame(f => f.includes("USERS"))
     } finally {
       setup.renderer.destroy()
     }

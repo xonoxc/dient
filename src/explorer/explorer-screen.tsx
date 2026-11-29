@@ -57,7 +57,7 @@ import { SchemaViewer, schemaViewerRowCount } from "@/explorer/schema-viewer"
 import { useUpdateUi } from "@/update/update-provider"
 import { describeError } from "@/errors/describe"
 import { defaultLogPath } from "@/log/error-log"
-import { CELL_VIEWER_TEXT_WIDTH, CellViewer, wrapText } from "@/explorer/cell-viewer"
+import { CELL_VIEWER_WIDTH, CellViewer, wrapText } from "@/explorer/cell-viewer"
 import { fuzzyMatch } from "@/finder/fuzzy"
 import { normalModeKey, resolveTypedChar } from "@/ui/text-entry"
 import { paneIndexForKey } from "@/ui/pane-keys"
@@ -236,7 +236,9 @@ export function ExplorerScreen() {
      the difference became permanent horizontal overflow: the rightmost column
      was always cut off and a scrollbar was always on screen. */
   const dataWidth = Math.max(0, width - 2 - (sidebarVisible ? SIDEBAR_WIDTH + 3 : 0) - 3)
-  const previewWidth = Math.max(24, Math.min(96, width - 8))
+  /* Size the card to its content, not the pane: a wide invisible surface with
+     a short row inside reads as left-aligned even when the surface is centered. */
+  const previewWidth = Math.max(24, Math.min(68, dataWidth - 2))
   const redisDetail =
     explorer.redisView?.kind === "keys"
       ? `db${active?.connection.defaultDatabase || "0"} · ${(explorer.total ?? 0).toLocaleString()} keys`
@@ -1508,8 +1510,10 @@ export function ExplorerScreen() {
   const viewerMaxRows = Math.max(4, Math.min(height - 10, 16))
 
   const textViewerMaxRows = Math.max(4, Math.min(height - 10, 24))
-  const viewerWidth = textViewerWidth(width)
+  const viewerWidth = textViewerWidth(dataWidth)
   const viewerTextWidth = textViewerTextWidth(viewerWidth)
+  const cellWidth = Math.max(24, Math.min(CELL_VIEWER_WIDTH, dataWidth - 2))
+  const cellTextWidth = Math.max(1, cellWidth - 4)
   const openTextViewer = (title: string, text: string) => {
     setTextViewer({ kind: "text", title, text })
     setTextViewerOffset(0)
@@ -1562,7 +1566,7 @@ export function ExplorerScreen() {
 
   const scrollViewer = (delta: number) => {
     if (viewerValue === null) return
-    const lines = wrapText(viewerValue, CELL_VIEWER_TEXT_WIDTH).length
+    const lines = wrapText(viewerValue, cellTextWidth).length
     setViewerOffset(current => Math.max(0, Math.min(lines - viewerMaxRows, current + delta)))
   }
 
@@ -1572,7 +1576,7 @@ export function ExplorerScreen() {
       setViewerOffset(0)
       return
     }
-    const lines = wrapText(viewerValue, CELL_VIEWER_TEXT_WIDTH).length
+    const lines = wrapText(viewerValue, cellTextWidth).length
     setViewerOffset(Math.max(0, lines - viewerMaxRows))
   }
 
@@ -2204,7 +2208,6 @@ export function ExplorerScreen() {
             statuses={explorer.statuses}
             activeConnectionId={active?.connection.id}
             focus={focus === "sidebar"}
-            paneNumber={SIDEBAR_PANE}
           />
         </box>
       ) : null}
@@ -2225,10 +2228,8 @@ export function ExplorerScreen() {
           <>
             <TableStrip
               tableName={tableName}
-              rawTitle={explorer.redisView?.kind === "key"}
               detail={redisDetail}
               loading={loading}
-              focus={focus === "table"}
               paneNumber={TABLE_PANE}
               compact={width < 120}
               offset={explorer.offset}
@@ -2289,15 +2290,12 @@ export function ExplorerScreen() {
             )}
           </>
         )}
-      </box>
-      {finderOpen ? (
-        <FinderOverlay query={finderQuery} entries={finderMatches} cursor={finderCursor} loading={finderLoading} />
-      ) : null}
       {consoleOpen ? (
         <SqlConsole
           state={consoleState}
           title={`SQL · ${active?.database.name ?? "console"}`}
           maxRows={Math.max(4, Math.min(14, height - 10))}
+          paneWidth={dataWidth}
         />
       ) : null}
       {previewOpen && previewRow ? (
@@ -2325,6 +2323,7 @@ export function ExplorerScreen() {
           value={viewerValue}
           visibleRows={viewerMaxRows}
           offset={viewerOffset}
+          width={cellWidth}
         />
       ) : null}
       {textViewer ? (
@@ -2334,7 +2333,7 @@ export function ExplorerScreen() {
             visibleRows={textViewerMaxRows}
             offset={textViewerOffset}
             width={viewerWidth}
-          />
+            />
         ) : (
           <TextViewer
             title={textViewer.kind === "text" ? textViewer.title : ""}
@@ -2342,9 +2341,13 @@ export function ExplorerScreen() {
             visibleRows={textViewerMaxRows}
             offset={textViewerOffset}
             width={viewerWidth}
-            closeHint="Esc close"
+              closeHint="Esc close"
           />
         )
+      ) : null}
+      </box>
+      {finderOpen ? (
+        <FinderOverlay query={finderQuery} entries={finderMatches} cursor={finderCursor} loading={finderLoading} />
       ) : null}
     </box>
   )
@@ -2359,15 +2362,16 @@ function SqlConsole({
   state,
   title,
   maxRows,
+  paneWidth,
 }: {
   state: ConsoleState
   title: string
   maxRows: number
+  paneWidth: number
 }) {
   const theme = useTheme()
   const c = theme.colors
-  const { width } = useTerminalDimensions()
-  const panelWidth = Math.max(40, Math.min(96, width - 6))
+  const panelWidth = Math.max(40, Math.min(96, paneWidth - 4))
   const lines = consoleDisplayLines(state)
   /* Keep the cursor line in view without scrolling the whole buffer. */
   const start = Math.max(0, Math.min(state.row - maxRows + 2, lines.length - maxRows))
@@ -2428,10 +2432,8 @@ function SearchBar({ query, matches, availableWidth }: { query: string; matches:
  */
 function TableStrip({
   tableName,
-  rawTitle = false,
   detail,
   loading,
-  focus,
   paneNumber,
   compact,
   offset,
@@ -2442,12 +2444,9 @@ function TableStrip({
   hasNextPage,
 }: {
   tableName: string | null
-  /** Redis keys are case-sensitive and can contain any character. */
-  rawTitle?: boolean
   /** Extra context (Redis type/length/TTL, keyspace DB) shown before paging. */
   detail?: string | null
   loading: boolean
-  focus: boolean
   paneNumber: number
   compact: boolean
   offset: number
@@ -2463,18 +2462,13 @@ function TableStrip({
   if (!tableName) {
     return (
       <box height={1} paddingX={1}>
-        <text fg={c.textMuted}>{`${paneNumber} ${loading ? "connecting" : "no table open"}`}</text>
+        <text fg={c.textMuted}>{loading ? "connecting" : "no table open"}</text>
       </box>
     )
   }
 
   return (
     <box height={1} flexDirection="row" overflow="hidden">
-      <box height={1} paddingX={1} backgroundColor={c.bgHighlight}>
-        <text fg={focus ? c.accent : c.textBright} truncate>
-          {`${paneNumber} \u258c ${rawTitle ? tableName : tableName.toUpperCase()}`}
-        </text>
-      </box>
       <box flexGrow={1} />
       {detail ? (
         <box height={1} paddingX={1} flexShrink={1} overflow="hidden">

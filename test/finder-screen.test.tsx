@@ -158,7 +158,7 @@ describe("finder", () => {
       const paneTwo = setup
         .captureSpans()
         .lines.flatMap(line => line.spans)
-        .find(span => span.text.startsWith("2 ▌"))
+        .find(span => /2 (USERS|ORDERS|GAMES|ITEMS|NOTES)/.test(span.text))
       expect(paneTwo).toBeDefined()
       expect(paneTwo!.fg.toInts()).toEqual(makeTheme("dark").colors.accent.toInts())
     } finally {

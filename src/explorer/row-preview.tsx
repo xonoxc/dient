@@ -125,9 +125,19 @@ export function RowPreview({
         ) : null}
         <box height={1} />
         <box height={1} flexDirection="row">
-          <text fg={c.textMuted}> i edit </text>
-          <text fg={c.success}>$EDITOR</text>
-          <text fg={c.textMuted}> · h/l field · e expand · j/k row · Esc close </text>
+          {width < 64 ? (
+            <>
+              <text fg={c.textMuted}> i edit </text>
+              <text fg={c.success}>$EDITOR</text>
+              <text fg={c.textMuted}> · Esc close </text>
+            </>
+          ) : (
+            <>
+              <text fg={c.textMuted}> i edit </text>
+              <text fg={c.success}>$EDITOR</text>
+              <text fg={c.textMuted}> · h/l field · e expand · j/k row · Esc close </text>
+            </>
+          )}
         </box>
       </ModalSurface>
     </box>

@@ -37,7 +37,7 @@ describe("sidebar tree", () => {
     const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
     try {
       const frame = setup.captureCharFrame()
-      expect(frame).toContain("PROJECTS")
+      expect(frame).toContain("projects")
       expect(frame).toContain("▸ demo")
     } finally {
       setup.renderer.destroy()
@@ -273,7 +273,7 @@ describe("sidebar tree", () => {
 
     try {
       const frame = setup.captureCharFrame()
-      expect(frame).toContain("PROJECTS")
+      expect(frame).toContain("projects")
       expect(frame).toContain("no projects yet")
     } finally {
       setup.renderer.destroy()

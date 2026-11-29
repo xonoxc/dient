@@ -24,6 +24,8 @@ export interface CellViewerProps {
   readonly visibleRows: number
   /** First wrapped row on screen; the explorer clamps it. */
   readonly offset: number
+  /** Panel width; the explorer passes a width that fits the data pane. */
+  readonly width?: number
 }
 
 /** Modal width, shared with the row preview so the two panels match. */
@@ -65,10 +67,11 @@ export function CellViewer({
   value,
   visibleRows,
   offset,
+  width = CELL_VIEWER_WIDTH,
 }: CellViewerProps) {
   const theme = useTheme()
   const c = theme.colors
-  const lines = wrapText(value, CELL_VIEWER_TEXT_WIDTH)
+  const lines = wrapText(value, Math.max(1, width - 4))
   const room = Math.max(1, visibleRows)
   const top = Math.max(0, Math.min(offset, Math.max(0, lines.length - room)))
   const shown = lines.slice(top, top + room)
@@ -77,7 +80,7 @@ export function CellViewer({
   return (
     <box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" justifyContent="center">
       <box position="absolute" top={0} bottom={0} left={0} right={0} backgroundColor={c.bgScrim} />
-      <ModalSurface width={CELL_VIEWER_WIDTH} paddingY={1} elevated>
+      <ModalSurface width={width} paddingY={1} elevated>
         <box height={1} flexDirection="row">
           <text fg={c.textBright}>
             {tableName}.{columnName}
