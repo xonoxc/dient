@@ -478,8 +478,12 @@ function SettingsDetails({
                     {connection.defaultDatabase || (isRabbitMq ? "/" : "0")}
                   </text>
                 ) : null}
-                {isRedis && connection?.tls ? <text fg={c.textMuted}>TLS · enabled</text> : null}
-                {isRabbitMq && connection?.tls ? <text fg={c.textMuted}>management TLS · enabled</text> : null}
+                {connection?.tls ? (
+                  <text fg={c.textMuted}>
+                    {isRedis ? "TLS" : isRabbitMq ? "management TLS" : "TLS"} · enabled
+                    {connection.tlsCa ? " · custom CA" : ""}
+                  </text>
+                ) : null}
               </>
             )}
             <box height={2} />
@@ -747,7 +751,7 @@ function CredentialsFields({
           </box>
         )
       })}
-      {form.engine === "redis" || form.engine === "rabbitmq" ? (
+      {form.engine !== "sqlite" ? (
         <>
           <box height={1} />
           <box height={1} paddingX={1}>

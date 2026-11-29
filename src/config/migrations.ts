@@ -94,6 +94,17 @@ export const migrations: ReadonlyArray<Migration> = [
         value TEXT NOT NULL
       )`,
   },
+  {
+    id: 6,
+    name: "add-sql-tls-files",
+    up: sql =>
+      Effect.gen(function* () {
+        yield* sql`ALTER TABLE connections ADD COLUMN tls_ca TEXT`
+        yield* sql`ALTER TABLE connections ADD COLUMN tls_cert TEXT`
+        yield* sql`ALTER TABLE connections ADD COLUMN tls_key TEXT`
+        yield* sql`ALTER TABLE connections ADD COLUMN tls_reject_unauthorized INTEGER`
+      }),
+  },
 ]
 
 /**

@@ -38,6 +38,11 @@ export const resolveConnectionConfig = (
           user: connection.user,
           password,
           defaultDatabase: connection.defaultDatabase,
+          tls: connection.tls,
+          tlsCa: connection.tlsCa,
+          tlsCert: connection.tlsCert,
+          tlsKey: connection.tlsKey,
+          tlsRejectUnauthorized: connection.tlsRejectUnauthorized,
         } as ConnectionConfig
       case "sqlite": {
         const filename = connection.filename

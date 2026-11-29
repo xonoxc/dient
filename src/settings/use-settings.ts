@@ -29,7 +29,17 @@ export interface SettingsListItem {
   readonly connection?: Connection | null
 }
 
-export type ConnectionFormField = "name" | "host" | "port" | "user" | "password" | "filename" | "defaultDatabase"
+export type ConnectionFormField =
+  | "name"
+  | "host"
+  | "port"
+  | "user"
+  | "password"
+  | "filename"
+  | "defaultDatabase"
+  | "tlsCa"
+  | "tlsCert"
+  | "tlsKey"
 
 export type SettingsForm =
   | { readonly kind: "project"; readonly projectId?: ProjectId }
@@ -64,8 +74,8 @@ export type SettingsForm =
 
 export const CONNECTION_FIELDS: Record<Engine, readonly ConnectionFormField[]> = {
   sqlite: ["filename"],
-  postgres: ["host", "port", "user", "password", "defaultDatabase"],
-  mysql: ["host", "port", "user", "password", "defaultDatabase"],
+  postgres: ["host", "port", "user", "password", "defaultDatabase", "tlsCa", "tlsCert", "tlsKey"],
+  mysql: ["host", "port", "user", "password", "defaultDatabase", "tlsCa", "tlsCert", "tlsKey"],
   redis: ["host", "port", "user", "password", "defaultDatabase"],
   rabbitmq: ["host", "port", "user", "password", "defaultDatabase"],
 }
@@ -78,6 +88,9 @@ export const FIELD_LABEL: Record<ConnectionFormField, string> = {
   password: "password",
   filename: "filename",
   defaultDatabase: "database",
+  tlsCa: "TLS CA file",
+  tlsCert: "TLS cert file",
+  tlsKey: "TLS key file",
 }
 
 const ENGINE_DEFAULT_PORT: Record<Exclude<Engine, "sqlite">, string> = {
@@ -604,6 +617,12 @@ export const useSettings = (): UseSettingsResult => {
         ...(optional("user") !== undefined ? { user: optional("user") } : {}),
         ...(optional("password") !== undefined ? { password: optional("password") } : {}),
         ...(optional("defaultDatabase") !== undefined ? { defaultDatabase: optional("defaultDatabase") } : {}),
+        /* Always send the TLS fields so turning the toggle off (or clearing a
+           path while editing) actually clears the stored value. */
+        tls,
+        tlsCa: optional("tlsCa") ?? "",
+        tlsCert: optional("tlsCert") ?? "",
+        tlsKey: optional("tlsKey") ?? "",
       },
     }
   }
@@ -803,6 +822,10 @@ export const useSettings = (): UseSettingsResult => {
           ...(values.user?.trim() ? { user: values.user.trim() } : {}),
           ...(values.password?.trim() ? { password: values.password.trim() } : {}),
           ...(values.defaultDatabase?.trim() ? { defaultDatabase: values.defaultDatabase.trim() } : {}),
+          ...(form.tls ? { tls: true } : {}),
+          ...(values.tlsCa?.trim() ? { tlsCa: values.tlsCa.trim() } : {}),
+          ...(values.tlsCert?.trim() ? { tlsCert: values.tlsCert.trim() } : {}),
+          ...(values.tlsKey?.trim() ? { tlsKey: values.tlsKey.trim() } : {}),
         }
         yield* createDatabaseAndConnection(form.projectId, name, form.engine, input)
         toasts.push("success", `added ${name} (${form.engine})`)
@@ -1121,6 +1144,9 @@ export const useSettings = (): UseSettingsResult => {
           defaultDatabase:
             connection?.defaultDatabase ??
             (database.engine === "rabbitmq" ? "/" : database.engine === "redis" ? "0" : ""),
+          tlsCa: connection?.tlsCa ?? "",
+          tlsCert: connection?.tlsCert ?? "",
+          tlsKey: connection?.tlsKey ?? "",
         },
       })
     },
@@ -1146,7 +1172,7 @@ export const useSettings = (): UseSettingsResult => {
     toggleTls: () => {
       const current = formRef.current
       if (!current || current.kind !== "connect") return
-      if (current.mode !== "fields" || (current.engine !== "redis" && current.engine !== "rabbitmq")) return
+      if (current.mode !== "fields" || current.engine === "sqlite") return
       const next: SettingsForm = { ...current, tls: !current.tls }
       formRef.current = next
       setFormState(next)

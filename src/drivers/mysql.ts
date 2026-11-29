@@ -1,10 +1,12 @@
 import { layer as ReactivityLayer } from "effect/reactivity/Reactivity"
 import { MysqlClient } from "@effect/sql-mysql2"
+import { readFileSync } from "node:fs"
 import { Context, Effect, Exit, Layer, Redacted, Scope } from "effect"
 import type { MysqlConnectionConfig } from "@/domain"
 import type { ActiveConnection, ColumnInfo, DriverService, QueryResult } from "@/drivers/types"
 import { ConnectionError, QueryError } from "@/drivers/types"
 import { describeError } from "@/errors/describe"
+import { buildTlsOptions } from "@/drivers/tls"
 
 const ENGINE = "mysql" as const
 
@@ -22,7 +24,13 @@ export const connectMysql = (
   Effect.gen(function* () {
     const scope = yield* Scope.make()
 
+    const ssl = yield* Effect.try({
+      try: () => buildTlsOptions(config, path => readFileSync(path, "utf8")),
+      catch: cause => new ConnectionError({ engine: ENGINE, message: describeError(cause), cause }),
+    })
+
     const client = yield* MysqlClient.make({
+      ...(ssl ? { poolConfig: { ssl } } : {}),
       host: config.host ?? "localhost",
       port: config.port ?? 3306,
       database: config.defaultDatabase,

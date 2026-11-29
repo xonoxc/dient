@@ -430,9 +430,9 @@ describe("settings screen", () => {
       await pressKeys(setup, ["e"])
       await setup.waitForFrame(f => f.includes("Edit database · postgres") && f.includes("db.internal"))
 
-      /* The form opens on name; Shift+Tab wraps backward to the final field,
-         the default database. */
-      await pressKeys(setup, ["SHIFT+TAB", "CTRL+u"])
+      /* The form opens on name; Shift+Tab wraps backward past the three TLS
+         file fields to the default database. */
+      await pressKeys(setup, ["SHIFT+TAB", "SHIFT+TAB", "SHIFT+TAB", "SHIFT+TAB", "CTRL+u"])
       await typeString(setup, "warehouse")
       await pressKeys(setup, ["RETURN"])
       await setup.waitForFrame(f => f.includes("updated main (postgres)"))
@@ -474,6 +474,43 @@ describe("settings screen", () => {
 
       const connections = await Effect.runPromise(services.store.listConnections(seeded.database.id))
       expect(connections[0]?.tls).toBe(true)
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("e edits SQL TLS file paths from the connection form", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    const seeded = await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "postgres",
+      host: "db.internal",
+      port: 5432,
+      user: "app",
+      password: "secret",
+      defaultDatabase: "orders",
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openSettings(setup)
+      await expandProject(setup)
+
+      await pressKeys(setup, ["e"])
+      await setup.waitForFrame(f => f.includes("Edit database · postgres") && f.includes("TLS · disabled"))
+
+      /* name → host → port → user → password → database → CA file */
+      await pressKeys(setup, ["TAB", "TAB", "TAB", "TAB", "TAB", "TAB"])
+      await setup.waitForFrame(f => f.includes("TLS CA file"))
+      await pressKeys(setup, ["CTRL+u"])
+      await typeString(setup, "/etc/ssl/ca.pem")
+      await pressKeys(setup, ["CTRL+t"])
+      await setup.waitForFrame(f => f.includes("TLS · enabled"))
+      await pressKeys(setup, ["RETURN"])
+      await setup.waitForFrame(f => f.includes("updated main (postgres)"))
+
+      const connections = await Effect.runPromise(services.store.listConnections(seeded.database.id))
+      expect(connections[0]).toMatchObject({ tls: true, tlsCa: "/etc/ssl/ca.pem" })
     } finally {
       setup.renderer.destroy()
     }

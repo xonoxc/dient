@@ -53,6 +53,10 @@ export interface CreateConnectionInput {
   readonly filename?: string
   readonly defaultDatabase?: string
   readonly tls?: boolean
+  readonly tlsCa?: string
+  readonly tlsCert?: string
+  readonly tlsKey?: string
+  readonly tlsRejectUnauthorized?: boolean
   readonly readOnly?: boolean
   readonly queryTimeoutMs?: number
 }
@@ -65,6 +69,10 @@ export interface UpdateConnectionInput {
   readonly filename?: string
   readonly defaultDatabase?: string
   readonly tls?: boolean
+  readonly tlsCa?: string
+  readonly tlsCert?: string
+  readonly tlsKey?: string
+  readonly tlsRejectUnauthorized?: boolean
   readonly readOnly?: boolean
   readonly queryTimeoutMs?: number
 }
@@ -172,7 +180,12 @@ const decodeDatabase = decodeRow(DatabaseSchema)
 const decodeConnection = (row: Record<string, unknown>): Connection => {
   const bool = (value: unknown): unknown =>
     value === 1 || value === true ? true : value === 0 || value === false ? false : value
-  return decodeRow(ConnectionSchema)({ ...row, tls: bool(row.tls), readOnly: bool(row.readOnly) })
+  return decodeRow(ConnectionSchema)({
+    ...row,
+    tls: bool(row.tls),
+    tlsRejectUnauthorized: bool(row.tlsRejectUnauthorized),
+    readOnly: bool(row.readOnly),
+  })
 }
 
 /* Passwords are sealed at write time when DIENT_MASTER_PASSPHRASE is set; an
@@ -275,7 +288,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
     onError(
       Effect.gen(function* () {
         const rows =
-          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls, read_only, query_timeout_ms FROM connections WHERE database_id = ${databaseId}`
+          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls, tls_ca, tls_cert, tls_key, tls_reject_unauthorized, read_only, query_timeout_ms FROM connections WHERE database_id = ${databaseId}`
         return rows.map(decodeConnection)
       })
     ),
@@ -288,7 +301,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
           yield* sql`UPDATE connections SET ${sql.update(fields)} WHERE id = ${id}`
         }
         const rows =
-          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls, read_only, query_timeout_ms FROM connections WHERE id = ${id}`
+          yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls, tls_ca, tls_cert, tls_key, tls_reject_unauthorized, read_only, query_timeout_ms FROM connections WHERE id = ${id}`
         return decodeConnection(rows[0]!)
       })
     ),
@@ -308,6 +321,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
            own id/database_id, and transformResultNames camelCases them. */
         const rows = yield* sql`
           SELECT c.id, c.database_id, c.host, c.port, c.user, c.password, c.filename, c.default_database, c.tls,
+                 c.tls_ca, c.tls_cert, c.tls_key, c.tls_reject_unauthorized,
                  c.read_only, c.query_timeout_ms,
                  d.id AS db_id, d.project_id AS db_project_id, d.name AS db_name, d.engine AS db_engine
           FROM connections c JOIN databases d ON d.id = c.database_id

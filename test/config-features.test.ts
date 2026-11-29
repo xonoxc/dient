@@ -9,6 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigStore, type ConfigStoreService } from "@/config"
 import { isSealedSecret, openSecret } from "@/config/secrets"
+import { resolveConnectionConfig } from "@/connection/config"
 
 const freshDb = () => join(mkdtempSync(join(tmpdir(), "dient-")), "config.db")
 
@@ -56,6 +57,48 @@ describe("connection guards", () => {
     )
     expect(listed.readOnly).toBe(true)
     expect(listed.queryTimeoutMs).toBe(1500)
+  })
+
+  test("TLS file paths and the verification flag round trip", async () => {
+    const file = freshDb()
+    const connection = await run(
+      file,
+      Effect.gen(function* () {
+        const store = yield* ConfigStore
+        const created = yield* seedConnection(store)
+        return yield* store.updateConnection(created.id, {
+          tls: true,
+          tlsCa: "/etc/ssl/ca.pem",
+          tlsCert: "/etc/ssl/client.pem",
+          tlsKey: "/etc/ssl/client.key",
+          tlsRejectUnauthorized: false,
+        })
+      })
+    )
+    expect(connection).toMatchObject({
+      tls: true,
+      tlsCa: "/etc/ssl/ca.pem",
+      tlsCert: "/etc/ssl/client.pem",
+      tlsKey: "/etc/ssl/client.key",
+      tlsRejectUnauthorized: false,
+    })
+
+    const resolved = await run(
+      file,
+      Effect.gen(function* () {
+        const store = yield* ConfigStore
+        const found = yield* store.findConnection(connection.id)
+        return yield* resolveConnectionConfig(found.database, found.connection)
+      })
+    )
+    expect(resolved).toMatchObject({
+      engine: "postgres",
+      tls: true,
+      tlsCa: "/etc/ssl/ca.pem",
+      tlsCert: "/etc/ssl/client.pem",
+      tlsKey: "/etc/ssl/client.key",
+      tlsRejectUnauthorized: false,
+    })
   })
 
   test("omitting the guard leaves it undefined", async () => {

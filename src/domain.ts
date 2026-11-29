@@ -64,8 +64,14 @@ export const ConnectionSchema = S.Struct({
   password: S.optional(S.String),
   filename: S.optional(S.String),
   defaultDatabase: S.optional(S.String),
-  /** TLS for Redis or RabbitMQ management; ignored by the SQL engines. */
+  /** TLS for SQL engines, Redis, or RabbitMQ management. */
   tls: S.optional(S.Boolean),
+  /** Paths to a CA bundle and a client certificate/key for verified TLS. */
+  tlsCa: S.optional(S.String),
+  tlsCert: S.optional(S.String),
+  tlsKey: S.optional(S.String),
+  /** Set false only for a deliberately unverified (self-signed) server. */
+  tlsRejectUnauthorized: S.optional(S.Boolean),
   /** Refuse writes and destructive commands on this connection. */
   readOnly: S.optional(S.Boolean),
   /** Cancel statements that run longer than this on this connection. */
@@ -87,6 +93,11 @@ export const PostgresConnectionConfig = S.Struct({
   user: S.optional(S.String),
   password: S.optional(S.String),
   defaultDatabase: S.optional(S.String),
+  tls: S.optional(S.Boolean),
+  tlsCa: S.optional(S.String),
+  tlsCert: S.optional(S.String),
+  tlsKey: S.optional(S.String),
+  tlsRejectUnauthorized: S.optional(S.Boolean),
 })
 export type PostgresConnectionConfig = S.Schema.Type<typeof PostgresConnectionConfig>
 
@@ -97,6 +108,11 @@ export const MysqlConnectionConfig = S.Struct({
   user: S.optional(S.String),
   password: S.optional(S.String),
   defaultDatabase: S.optional(S.String),
+  tls: S.optional(S.Boolean),
+  tlsCa: S.optional(S.String),
+  tlsCert: S.optional(S.String),
+  tlsKey: S.optional(S.String),
+  tlsRejectUnauthorized: S.optional(S.Boolean),
 })
 export type MysqlConnectionConfig = S.Schema.Type<typeof MysqlConnectionConfig>
 

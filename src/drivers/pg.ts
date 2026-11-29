@@ -1,10 +1,12 @@
 import { layer as ReactivityLayer } from "effect/reactivity/Reactivity"
 import { PgClient } from "@effect/sql-pg"
+import { readFileSync } from "node:fs"
 import { Context, Effect, Exit, Layer, Redacted, Scope } from "effect"
 import type { PostgresConnectionConfig } from "@/domain"
 import type { ActiveConnection, ColumnInfo, DriverService, QueryResult } from "@/drivers/types"
 import { ConnectionError, QueryError } from "@/drivers/types"
 import { describeError } from "@/errors/describe"
+import { buildTlsOptions } from "@/drivers/tls"
 
 const ENGINE = "postgres" as const
 
@@ -27,7 +29,15 @@ export const connectPg = (
   Effect.gen(function* () {
     const scope = yield* Scope.make()
 
+    /* Read the configured CA/client files before opening the pool, so a bad
+       path fails as a connection error instead of a half-open client. */
+    const ssl = yield* Effect.try({
+      try: () => buildTlsOptions(config, path => readFileSync(path, "utf8")),
+      catch: cause => new ConnectionError({ engine: ENGINE, message: describeError(cause), cause }),
+    })
+
     const client = yield* PgClient.make({
+      ...(ssl ? { ssl } : {}),
       host: config.host ?? "localhost",
       port: config.port ?? 5432,
       database: config.defaultDatabase ?? "postgres",
