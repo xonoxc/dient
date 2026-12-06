@@ -45,6 +45,27 @@ describe("polish + help", () => {
     }
   })
 
+  test("the help overlay floats over the workspace instead of replacing it", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: "data.db" })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />, {
+      width: 140,
+      height: 30,
+    })
+    try {
+      await pressKeys(setup, ["?"])
+      /* A wide terminal leaves the sidebar and pane borders visible around
+         the card: the help is a layer on the workspace, not a second screen. */
+      const frame = await setup.waitForFrame(f => f.includes("keybindings") && f.includes("1 projects"))
+      expect(frame).toContain("dient · keybindings")
+      expect(frame).toContain("explorer ·")
+      expect(frame).toContain("j/k scroll")
+      expect(frame).toContain("┃")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
   test("the help reference covers every mode, including RabbitMQ", () => {
     const rows = helpRows(false)
     const headings = rows.filter(row => row.kind === "heading").map(row => (row.kind === "heading" ? row.text : ""))
