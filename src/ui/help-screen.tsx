@@ -152,7 +152,20 @@ export function HelpScreen() {
   const budget = Math.max(CHROME_ROWS + 1, Math.min(height - 3, CARD_MAX_HEIGHT))
   const visibleRows = Math.max(1, Math.min(rows.length, budget - CHROME_ROWS))
   const scrollable = rows.length > visibleRows
-  const keyWidth = Math.min(20, Math.max(11, Math.floor(contentWidth * 0.32)))
+  /* Size the key column to the longest key so the widest label still gets its
+     two-space gutter; a percentage-only width made `:theme …` touch its action. */
+  const maxKeyWidth = rows.reduce(
+    (widest, row) => (row.kind === "binding" ? Math.max(widest, row.keyName.length) : widest),
+    0
+  )
+  const keyWidth = Math.min(Math.max(11, maxKeyWidth), Math.max(11, contentWidth - 2 - 20))
+  /* Center the key/action block as a unit; otherwise a wide card leaves the
+     bindings hugging the left edge with a dead column on the right. */
+  const maxActionWidth = rows.reduce(
+    (widest, row) => (row.kind === "binding" ? Math.max(widest, row.action.length) : widest),
+    0
+  )
+  const blockWidth = Math.min(contentWidth, keyWidth + 2 + maxActionWidth)
   const bindingCount = rows.reduce((total, row) => total + (row.kind === "binding" ? 1 : 0), 0)
 
   const [offset, setOffset] = useState(0)
@@ -200,21 +213,23 @@ export function HelpScreen() {
           </text>
         </box>
         <box height={1} />
-        <box height={visibleRows} flexDirection="column" overflow="hidden">
-          {shown.map((row, index) =>
-            row.kind === "heading" ? (
-              <text key={`${top + index}-${row.text}`} fg={c.accent}>
-                {row.text}
-              </text>
-            ) : (
-              <BindingRow
-                key={`${top + index}-${row.keyName}`}
-                keyName={row.keyName}
-                action={row.action}
-                keyWidth={keyWidth}
-              />
-            )
-          )}
+        <box height={visibleRows} flexDirection="column" alignItems="center" overflow="hidden">
+          <box width={blockWidth} flexDirection="column" overflow="hidden">
+            {shown.map((row, index) =>
+              row.kind === "heading" ? (
+                <text key={`${top + index}-${row.text}`} fg={c.accent}>
+                  {row.text}
+                </text>
+              ) : (
+                <BindingRow
+                  key={`${top + index}-${row.keyName}`}
+                  keyName={row.keyName}
+                  action={row.action}
+                  keyWidth={keyWidth}
+                />
+              )
+            )}
+          </box>
         </box>
         <box height={1} />
         <box height={1} flexDirection="row" alignItems="center">
