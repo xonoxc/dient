@@ -17,7 +17,7 @@ export function LoadingIndicator({ label }: { label: string }) {
   return (
     <box flexDirection="row" alignItems="center">
       <text fg={colors.accent}>{FRAMES[frame]}</text>
-      <text fg={colors.textMuted}> {label}</text>
+      <text fg={colors.textSubtle}> {label}</text>
     </box>
   )
 }

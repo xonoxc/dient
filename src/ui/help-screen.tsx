@@ -126,13 +126,14 @@ export const helpRows = (isSettings: boolean): ReadonlyArray<HelpRow> => {
   return rows
 }
 
-/** Header, two rules, and the footer. The body gets the rest. */
+/** Header, two breathing rows, and the footer. The body gets the rest. */
 const CHROME_ROWS = 4
 
-/** Wide enough to let long command bindings breathe, capped so the card never
- *  reads as a second screen. */
-const PANEL_MAX_WIDTH = 96
-const PANEL_MIN_WIDTH = 24
+/** A reference is a detour, not a workspace: keep the card compact even on a
+ *  huge terminal so the explorer stays visible around it. */
+const CARD_MAX_WIDTH = 88
+const CARD_MIN_WIDTH = 28
+const CARD_MAX_HEIGHT = 30
 
 export function HelpScreen() {
   const theme = useTheme()
@@ -143,13 +144,15 @@ export function HelpScreen() {
   const isSettings = router.screen === "settings"
   const rows = useMemo(() => helpRows(isSettings), [isSettings])
 
-  const panelWidth = Math.max(PANEL_MIN_WIDTH, Math.min(PANEL_MAX_WIDTH, width - 8))
-  const contentWidth = Math.max(24, panelWidth - 4)
-  const budget = Math.max(CHROME_ROWS + 1, height - 3)
+  /* `ModalSurface` adds four columns and two rows of frame; size the card as a
+     whole so the caps hold on any terminal. */
+  const cardWidth = Math.max(CARD_MIN_WIDTH, Math.min(CARD_MAX_WIDTH, width - 8))
+  const panelWidth = cardWidth - 4
+  const contentWidth = Math.max(16, panelWidth - 4)
+  const budget = Math.max(CHROME_ROWS + 1, Math.min(height - 3, CARD_MAX_HEIGHT))
   const visibleRows = Math.max(1, Math.min(rows.length, budget - CHROME_ROWS))
   const scrollable = rows.length > visibleRows
-  const bodyWidth = contentWidth - (scrollable ? 2 : 0)
-  const keyWidth = Math.min(20, Math.max(11, Math.floor(bodyWidth * 0.32)))
+  const keyWidth = Math.min(20, Math.max(11, Math.floor(contentWidth * 0.32)))
   const bindingCount = rows.reduce((total, row) => total + (row.kind === "binding" ? 1 : 0), 0)
 
   const [offset, setOffset] = useState(0)
@@ -177,7 +180,10 @@ export function HelpScreen() {
 
   if (!router.helpOpen) return null
 
-  const shown = rows.slice(top, top + visibleRows)
+  /* Never leave a section heading dangling as the last visible line: it reads
+     like a broken table of contents. Drop it until the next row scrolls in. */
+  const sliced = rows.slice(top, top + visibleRows)
+  const shown = sliced.length > 1 && sliced[sliced.length - 1]?.kind === "heading" ? sliced.slice(0, -1) : sliced
 
   return (
     <box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" justifyContent="center">
@@ -187,70 +193,36 @@ export function HelpScreen() {
       <ModalSurface width={panelWidth} maxHeight={budget} paddingY={1} elevated>
         <box height={1} flexDirection="row" alignItems="center">
           <text fg={c.accent}>dient</text>
-          <text fg={c.textMuted}> · keybindings</text>
+          <text fg={c.text}> · keybindings</text>
           <box flexGrow={1} />
-          <text fg={c.textMuted}>
+          <text fg={c.textSubtle}>
             {isSettings ? "settings" : "explorer"} · {bindingCount} keys
           </text>
         </box>
-        <text fg={c.grid}>{"─".repeat(contentWidth)}</text>
-        <box height={visibleRows} flexDirection="row" overflow="hidden">
-          <box flexGrow={1} flexDirection="column" overflow="hidden">
-            {shown.map((row, index) =>
-              row.kind === "heading" ? (
-                <HeadingRow key={`${top + index}-${row.text}`} text={row.text} width={bodyWidth} />
-              ) : (
-                <BindingRow
-                  key={`${top + index}-${row.keyName}`}
-                  keyName={row.keyName}
-                  action={row.action}
-                  keyWidth={keyWidth}
-                />
-              )
-            )}
-          </box>
-          {scrollable ? <ScrollBar top={top} visibleRows={visibleRows} total={rows.length} /> : null}
+        <box height={1} />
+        <box height={visibleRows} flexDirection="column" overflow="hidden">
+          {shown.map((row, index) =>
+            row.kind === "heading" ? (
+              <text key={`${top + index}-${row.text}`} fg={c.accent}>
+                {row.text}
+              </text>
+            ) : (
+              <BindingRow
+                key={`${top + index}-${row.keyName}`}
+                keyName={row.keyName}
+                action={row.action}
+                keyWidth={keyWidth}
+              />
+            )
+          )}
         </box>
-        <text fg={c.grid}>{"─".repeat(contentWidth)}</text>
+        <box height={1} />
         <box height={1} flexDirection="row" alignItems="center">
-          <text fg={c.textMuted}>{scrollable ? "j/k scroll · g/G jump" : "all keys on one screen"}</text>
+          <text fg={c.textSubtle}>{scrollable ? "j/k scroll · g/G jump" : "all keys on one screen"}</text>
           <box flexGrow={1} />
-          <text fg={c.textMuted}>? or Esc close</text>
+          <text fg={c.textSubtle}>? or Esc close</text>
         </box>
       </ModalSurface>
-    </box>
-  )
-}
-
-/** A section label with a hairline that runs to the edge of the column. */
-function HeadingRow({ text, width }: { text: string; width: number }) {
-  const { colors: c } = useTheme()
-  const ruleWidth = Math.max(0, width - text.length - 1)
-  return (
-    <box height={1} flexDirection="row" overflow="hidden">
-      <text fg={c.accent}>{text}</text>
-      <text fg={c.grid}>{` ${"─".repeat(ruleWidth)}`}</text>
-    </box>
-  )
-}
-
-/** A slim thumb in the accent color, so a long reference reads as scrollable
- *  instead of as a wall of text with no end in sight. */
-function ScrollBar({ top, visibleRows, total }: { top: number; visibleRows: number; total: number }) {
-  const { colors: c } = useTheme()
-  const thumbHeight = Math.max(1, Math.round((visibleRows * visibleRows) / total))
-  const maxTop = Math.max(1, total - visibleRows)
-  const thumbTop = Math.round((top / maxTop) * Math.max(0, visibleRows - thumbHeight))
-  return (
-    <box width={1} marginLeft={1} flexDirection="column">
-      {Array.from({ length: visibleRows }, (_, index) => {
-        const thumb = index >= thumbTop && index < thumbTop + thumbHeight
-        return (
-          <text key={index} fg={thumb ? c.accent : c.grid}>
-            {thumb ? "┃" : "│"}
-          </text>
-        )
-      })}
     </box>
   )
 }
@@ -262,7 +234,7 @@ function BindingRow({ keyName, action, keyWidth }: { keyName: string; action: st
       <text fg={c.textBright} width={keyWidth + 2} truncate>
         {keyName}
       </text>
-      <text fg={c.textMuted} truncate>
+      <text fg={c.text} truncate>
         {action}
       </text>
     </box>

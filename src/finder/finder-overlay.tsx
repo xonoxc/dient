@@ -51,7 +51,7 @@ export function FinderOverlay({ query, entries, cursor, loading = false }: Finde
           <text fg={c.textBright}>{windowTail(query, contentWidth - 2 - 1 - matchesText.length - 1)}</text>
           <text fg={c.accent}>▍</text>
           <box flexGrow={1} />
-          <text fg={c.textMuted}>{matchesText}</text>
+          <text fg={c.textSubtle}>{matchesText}</text>
         </box>
         <box height={1} />
         {loading ? (
@@ -60,14 +60,14 @@ export function FinderOverlay({ query, entries, cursor, loading = false }: Finde
           </box>
         ) : entries.length === 0 ? (
           <box height={1}>
-            <text fg={c.textMuted}>no matches for "{query}"</text>
+            <text fg={c.textSubtle}>no matches for "{query}"</text>
           </box>
         ) : (
           entries.map((entry, index) => (
             <FinderRow key={entry.id} entry={entry} selected={index === cursor} query={query} />
           ))
         )}
-        <text fg={c.textMuted}> type to filter · ↑/↓ move · Enter jump · Esc close </text>
+        <text fg={c.textSubtle}> type to filter · ↑/↓ move · Enter jump · Esc close </text>
       </ModalSurface>
     </box>
   )
@@ -98,7 +98,7 @@ function FinderRow({ entry, selected, query }: { entry: FinderEntry; selected: b
       ) : (
         <text fg={selected ? c.textBright : c.text}>{entry.label}</text>
       )}
-      {entry.sub ? <text fg={c.textMuted}> · {entry.sub}</text> : null}
+      {entry.sub ? <text fg={c.textSubtle}> · {entry.sub}</text> : null}
     </box>
   )
 }

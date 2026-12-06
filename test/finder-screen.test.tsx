@@ -50,6 +50,16 @@ describe("finder", () => {
       expect(open).toContain("demo")
       expect(open).toContain("tbl")
 
+      /* Secondary text (match count, footer hint) is readable but quieter than
+         the main rows: `textSubtle`, not the barely-visible muted gray. */
+      const colors = makeTheme("dark").colors
+      const spans = setup.captureSpans().lines.flatMap(line => line.spans)
+      const matches = spans.find(span => span.text.includes("matches"))
+      const hint = spans.find(span => span.text.includes("type to filter"))
+      expect(matches?.fg.toInts()).toEqual(colors.textSubtle.toInts())
+      expect(hint?.fg.toInts()).toEqual(colors.textSubtle.toInts())
+      expect(matches?.fg.toInts()).not.toEqual(colors.textMuted.toInts())
+
       await pressKeys(setup, ["u", "s"])
       await setup.waitForFrame(f => f.includes("1 match"))
 
