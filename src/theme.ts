@@ -100,6 +100,35 @@ export interface TerminalPalette {
 
 export const DEFAULT_THEME_MODE: ThemeMode = "dark"
 
+/**
+ * Compare the parts of a palette that actually affect the theme. Palette probes
+ * return fresh arrays on every call, so a plain `===` would treat an unchanged
+ * terminal as a change and rebuild the whole theme on every poll.
+ */
+export const samePalette = (a?: TerminalPalette, b?: TerminalPalette): boolean => {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (a.defaultForeground !== b.defaultForeground) return false
+  if (a.defaultBackground !== b.defaultBackground) return false
+  const left = a.palette ?? []
+  const right = b.palette ?? []
+  if (left.length !== right.length) return false
+  return left.every((value, index) => value === right[index])
+}
+
+/**
+ * Infer dark/light from an OSC 11 background reply. OpenTUI exposes the
+ * renderer's detected mode, but a multiplexer can hand the app a new client
+ * palette without ever sending a theme-change notification. Falling back to
+ * the background luminance keeps the surface polarity in sync with the colors.
+ */
+export const inferThemeMode = (background?: string | null): ThemeMode | null => {
+  if (!background || !/^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(background)) return null
+  const [r, g, b] = RGBA.fromHex(background).toInts()
+  const brightness = (r * 299 + g * 587 + b * 114) / 1000
+  return brightness > 128 ? "light" : "dark"
+}
+
 /** How long to wait for the terminal to answer the theme-mode query. */
 export const THEME_DETECT_TIMEOUT_MS = 150
 
@@ -215,10 +244,8 @@ export const makeTheme = (mode: ThemeMode, palette?: TerminalPalette): ThemeServ
 }
 
 /** A stored override wins over the terminal-detected mode. */
-export const resolveThemeMode = (
-  stored: string | undefined,
-  detected: ThemeMode
-): ThemeMode => (stored === "dark" || stored === "light" ? stored : detected)
+export const resolveThemeMode = (stored: string | undefined, detected: ThemeMode): ThemeMode =>
+  stored === "dark" || stored === "light" ? stored : detected
 
 const normalizeMode = (mode: ThemeMode | null | undefined): ThemeMode =>
   mode === "dark" || mode === "light" ? mode : DEFAULT_THEME_MODE

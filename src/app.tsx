@@ -5,11 +5,20 @@
  * overlay. Global keys that belong to the shell (`:` opens a command, `?`
  * opens help) live here; screen-specific keys live in the screens.
  */
-import { useKeyboard, useTerminalDimensions } from "@opentui/react"
-import { useCallback, useEffect, useState } from "react"
+import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Effect } from "effect"
 import { useTheme } from "@/theme-context"
-import { makeTheme, resolveThemeMode, type ThemeMode, type ThemeService } from "@/theme"
+import {
+  THEME_PALETTE_TIMEOUT_MS,
+  inferThemeMode,
+  makeTheme,
+  resolveThemeMode,
+  samePalette,
+  type TerminalPalette,
+  type ThemeMode,
+  type ThemeService,
+} from "@/theme"
 import { ThemeProvider } from "@/theme-context"
 import {
   CommandLineProvider,
@@ -47,6 +56,14 @@ import { APP_VERSION } from "@/version"
 import { normalModeKey, resolveTypedChar } from "@/ui/text-entry"
 import { windowTail } from "@/ui/text-window"
 
+/**
+ * How often a multiplexer session re-probes the terminal palette. tmux keeps a
+ * pane alive across client detach/attach, but a same-size reattach sends no
+ * resize and may not forward focus, so polling is the only reliable signal that
+ * the client (and therefore its palette) changed.
+ */
+const MULTIPLEXER_PALETTE_POLL_MS = 2_000
+
 /** `exit` is injected so a test can observe a quit instead of ending the test
     runner with it; production uses `process.exit`. */
 export default function App({
@@ -62,23 +79,108 @@ export default function App({
   readonly exit?: (code: number) => void
 }) {
   /* The terminal-detected theme is the starting point; a stored `theme.mode`
-     overrides it and `:theme` can change it live. The palette is carried over
-     so switching mode keeps the terminal's own ANSI colors. */
-  const [activeTheme, setActiveTheme] = useState(theme)
-  const setThemeMode = useCallback(
-    (mode: "auto" | ThemeMode) => {
-      setActiveTheme(makeTheme(resolveThemeMode(mode === "auto" ? undefined : mode, theme.mode), theme.palette))
-    },
-    [theme]
+     overrides it and `:theme` can change it live. Detected and stored state are
+     separate so a palette refresh keeps the user's mode choice. */
+  const [detectedTheme, setDetectedTheme] = useState(theme)
+  const [storedMode, setStoredMode] = useState<string | undefined>(undefined)
+  const activeTheme = useMemo(
+    () => makeTheme(resolveThemeMode(storedMode, detectedTheme.mode), detectedTheme.palette),
+    [detectedTheme, storedMode]
   )
+  const setThemeMode = useCallback((mode: "auto" | ThemeMode) => {
+    setStoredMode(mode)
+  }, [])
   useEffect(() => {
     Effect.runFork(
       Effect.gen(function* () {
         const stored = yield* services.configStore.getSetting("theme.mode")
-        setActiveTheme(makeTheme(resolveThemeMode(stored, theme.mode), theme.palette))
+        setStoredMode(stored)
       }).pipe(Effect.catch(() => Effect.void))
     )
-  }, [services.configStore, theme])
+  }, [services.configStore])
+
+  /*
+   * A terminal (or a multiplexer client reattaching) can expose a different
+   * palette after the app has already painted. OpenTUI emits `palette` when it
+   * notices, but a same-size tmux reattach produces no resize and focus
+   * reporting is not always enabled, so multiplexer sessions also re-probe on a
+   * slow timer. The theme only rebuilds when the palette actually changed.
+   */
+  const renderer = useRenderer()
+  useEffect(() => {
+    const applyPalette = (colors: {
+      palette: ReadonlyArray<string | null>
+      defaultForeground: string | null
+      defaultBackground: string | null
+    }) => {
+      setDetectedTheme(previous => {
+        const previousPalette = previous.palette
+        /* A partial probe should not drop slots we already know about; merge
+           nulls with the previous palette instead of falling back to ANSI. */
+        const next: TerminalPalette = {
+          palette:
+            colors.palette.length > 0
+              ? colors.palette.map((value, index) => value ?? previousPalette?.palette?.[index] ?? null)
+              : previousPalette?.palette,
+          defaultForeground: colors.defaultForeground ?? previousPalette?.defaultForeground,
+          defaultBackground: colors.defaultBackground ?? previousPalette?.defaultBackground,
+        }
+        const mode = inferThemeMode(next.defaultBackground) ?? previous.mode
+        if (previous.mode === mode && samePalette(previous.palette, next)) return previous
+        return makeTheme(mode, next)
+      })
+    }
+    const applyMode = (mode: ThemeMode) => {
+      setDetectedTheme(previous => (previous.mode === mode ? previous : makeTheme(mode, previous.palette)))
+    }
+    const refresh = () => {
+      if (renderer.isDestroyed || renderer.currentControlState === "explicit_suspended") return
+      renderer.clearPaletteCache()
+      void renderer
+        .getPalette({ size: 16, timeout: THEME_PALETTE_TIMEOUT_MS })
+        .then(applyPalette)
+        .catch(() => {})
+    }
+    /* Resize/focus can arrive in bursts while a window is dragged. Coalesce
+       them into one probe instead of querying the terminal for every event. */
+    let scheduled: ReturnType<typeof setTimeout> | null = null
+    const scheduleRefresh = () => {
+      if (scheduled !== null) return
+      scheduled = setTimeout(() => {
+        scheduled = null
+        refresh()
+      }, 250)
+    }
+    let poll: ReturnType<typeof setInterval> | null = null
+    const startPolling = () => {
+      const multiplexer = renderer.capabilities?.multiplexer
+      const multiplexed =
+        multiplexer === "tmux" || multiplexer === "zellij" || multiplexer === "screen" || multiplexer === "unknown"
+      if (poll !== null || !multiplexed) return
+      poll = setInterval(refresh, MULTIPLEXER_PALETTE_POLL_MS)
+    }
+    const onCapabilities = () => {
+      scheduleRefresh()
+      startPolling()
+    }
+
+    renderer.on("palette", applyPalette)
+    renderer.on("theme_mode", applyMode)
+    renderer.on("resize", scheduleRefresh)
+    renderer.on("focus", scheduleRefresh)
+    renderer.on("capabilities", onCapabilities)
+    startPolling()
+
+    return () => {
+      if (scheduled !== null) clearTimeout(scheduled)
+      if (poll !== null) clearInterval(poll)
+      renderer.off("palette", applyPalette)
+      renderer.off("theme_mode", applyMode)
+      renderer.off("resize", scheduleRefresh)
+      renderer.off("focus", scheduleRefresh)
+      renderer.off("capabilities", onCapabilities)
+    }
+  }, [renderer])
 
   return (
     <ThemeProvider theme={activeTheme}>
