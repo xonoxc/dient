@@ -161,7 +161,12 @@ describe("Redis connection", () => {
       const welcome = await Effect.runPromise(inspector.describeKey(conn, "welcome"))
       expect(welcome.type).toBe("string")
       expect(welcome.ttl).toBeGreaterThan(0)
-      const string = await Effect.runPromise(inspector.loadValue(conn, "welcome", { token: null, count: 200 }))
+      const string = await Effect.runPromise(
+        inspector.loadValue(conn, "welcome", {
+          token: null,
+          count: 200,
+        })
+      )
       expect(string.text).toBe("edited value")
 
       const hashInfo = await Effect.runPromise(inspector.describeKey(conn, "user:1"))
@@ -171,7 +176,12 @@ describe("Redis connection", () => {
           { column: "value", param: "Alice" },
         ])
       )
-      const hash = await Effect.runPromise(inspector.loadValue(conn, "user:1", { token: null, count: 200 }))
+      const hash = await Effect.runPromise(
+        inspector.loadValue(conn, "user:1", {
+          token: null,
+          count: 200,
+        })
+      )
       expect(hash.rows).toEqual([{ field: "display_name", value: "Alice" }])
 
       const listInfo = await Effect.runPromise(inspector.describeKey(conn, "jobs"))
@@ -205,7 +215,12 @@ describe("Redis connection", () => {
         ])
       )
 
-      const set = await Effect.runPromise(inspector.loadValue(conn, "tags", { token: null, count: 200 }))
+      const set = await Effect.runPromise(
+        inspector.loadValue(conn, "tags", {
+          token: null,
+          count: 200,
+        })
+      )
       expect(set.rows).toEqual([{ member: "crimson" }])
 
       const zsetInfo = await Effect.runPromise(inspector.describeKey(conn, "board"))
@@ -223,7 +238,10 @@ describe("Redis connection", () => {
       )
       expect(zset.rows).toEqual([{ rank: 1, score: "99", member: "bob" }])
 
-      const loadedValue = inspector.loadValue(conn, "greeting", { token: null, count: 200 })
+      const loadedValue = inspector.loadValue(conn, "greeting", {
+        token: null,
+        count: 200,
+      })
       const renamed = await Effect.runPromiseExit(loadedValue)
 
       expect(renamed._tag).toBe("Failure")

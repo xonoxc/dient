@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
 import { ansi256IndexToRgb, RGBA } from "@opentui/core"
-import { DEFAULT_THEME_MODE, Theme, makeTheme, resolveThemeMode } from "@/theme"
+import { DEFAULT_THEME_MODE, Theme, inferThemeMode, makeTheme, resolveThemeMode, samePalette } from "@/theme"
 import type { ThemeDetector, ThemeService } from "@/theme"
 
 const resolveTheme = (detector: ThemeDetector): Promise<ThemeService> =>
@@ -202,6 +202,32 @@ describe("Theme real-ANSI-palette probing", () => {
   test("a renderer with no palette probe keeps the standard ANSI colors", async () => {
     const theme = await resolveTheme({ themeMode: "dark" })
     expect(theme.colors.accent.toInts()).toEqual([...ansi256IndexToRgb(12), 255])
+  })
+})
+
+describe("live palette refresh helpers", () => {
+  test("samePalette compares the palette and the default colors", () => {
+    const base = {
+      palette: ["#000000", "#111111"],
+      defaultForeground: "#fefefe",
+      defaultBackground: "#010203",
+    }
+    expect(samePalette(base, { ...base, palette: [...base.palette] })).toBe(true)
+    expect(samePalette(undefined, undefined)).toBe(true)
+    expect(samePalette(undefined, base)).toBe(false)
+    expect(samePalette(base, undefined)).toBe(false)
+    expect(samePalette(base, { ...base, defaultForeground: "#ffffff" })).toBe(false)
+    expect(samePalette(base, { ...base, defaultBackground: "#ffffff" })).toBe(false)
+    expect(samePalette(base, { ...base, palette: ["#000000"] })).toBe(false)
+    expect(samePalette(base, { ...base, palette: ["#000000", "#222222"] })).toBe(false)
+  })
+
+  test("inferThemeMode reads the OSC 11 background luminance", () => {
+    expect(inferThemeMode("#000000")).toBe("dark")
+    expect(inferThemeMode("#fefefe")).toBe("light")
+    expect(inferThemeMode(null)).toBeNull()
+    expect(inferThemeMode(undefined)).toBeNull()
+    expect(inferThemeMode("not-a-color")).toBeNull()
   })
 })
 
