@@ -74,8 +74,8 @@ function App() {
               </h1>
               <p className="lede">
                 dient is a keyboard-first client for <strong>MySQL</strong>, <strong>PostgreSQL</strong>,{" "}
-                <strong>SQLite</strong>, <strong>Redis</strong> and <strong>RabbitMQ</strong>. Fuzzy finding,
-                Vim-style keys, and zero browser tabs.
+                <strong>SQLite</strong>, <strong>Redis</strong> and <strong>RabbitMQ</strong>. Fuzzy finding, Vim-style
+                keys, and zero browser tabs.
               </p>
 
               <div className="hero-actions">
@@ -234,8 +234,8 @@ function App() {
 
                 {status === "error" ? (
                   <p className="release-note">
-                    Live release metadata is unavailable right now. These links point at the latest published release
-                    on GitHub.
+                    Live release metadata is unavailable right now. These links point at the latest published release on
+                    GitHub.
                   </p>
                 ) : null}
 

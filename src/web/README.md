@@ -1,35 +1,37 @@
-# React + TypeScript + Vite
+# dient — website
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Landing page for [dient](https://github.com/xonoxc/dient), the terminal database
+client. Built with Vite, React and TypeScript.
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
-
-Note: This will impact Vite dev & build performances.
-You can also try [the experimental native React Compiler support in plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md#rust-react-compiler) by using `compiler: true` in the plugin options instead of using the Babel plugin.
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+bun install
+bun run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Build
+
+```bash
+bun run build
+bun run preview
+```
+
+`bun run build` writes a static site to `dist/`. Deploy that directory to any
+static host.
+
+## Release data
+
+The page fetches the latest GitHub release at runtime — the version, publish
+date, asset sizes and download URLs are not hardcoded. Results are cached in
+`sessionStorage` for five minutes. If the GitHub API is unreachable, the page
+falls back to `releases/latest/download/<asset>` links so downloads still work.
+
+- `src/lib/release.ts` — API request, cache, fallback release and platform detection.
+- `src/data/features.ts` — feature and command copy.
+- `src/components/Dither.tsx` — ordered-dither canvas bands.
+- `src/index.css` — design tokens and layout; Tailwind supplies the reset.
+
+Release asset names are a contract with `install.sh` and the in-app updater:
+`dient-linux-x64`, `dient-linux-arm64`, `dient-darwin-x64` and
+`dient-darwin-arm64`. Rename them in all three places or the downloads break.

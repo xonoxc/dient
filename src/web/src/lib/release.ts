@@ -111,7 +111,9 @@ async function loadRelease(signal: AbortSignal): Promise<Release> {
   ])
 
   if (releaseResult.status !== "fulfilled" || !releaseResult.value.ok) {
-    throw new Error(`GitHub release request failed with ${releaseResult.status === "fulfilled" ? releaseResult.value.status : "a network error"}`)
+    throw new Error(
+      `GitHub release request failed with ${releaseResult.status === "fulfilled" ? releaseResult.value.status : "a network error"}`
+    )
   }
 
   const data = (await releaseResult.value.json()) as GitHubRelease
@@ -131,7 +133,11 @@ function readCache(): Release | null {
     if (!raw) return null
     const cached = JSON.parse(raw) as CachedRelease
     if (Date.now() - cached.at > CACHE_TTL) return null
-    if (!cached.release || !Array.isArray(cached.release.assets) || cached.release.assets.length !== ASSET_NAMES.length) {
+    if (
+      !cached.release ||
+      !Array.isArray(cached.release.assets) ||
+      cached.release.assets.length !== ASSET_NAMES.length
+    ) {
       return null
     }
     return cached.release

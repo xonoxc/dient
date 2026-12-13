@@ -106,6 +106,21 @@ img {
   border: 0;
 }
 
+noscript p {
+  max-width: 60ch;
+  margin: 48px auto;
+  padding: 0 24px;
+  color: var(--muted);
+  font-family: var(--mono);
+  line-height: 1.8;
+}
+
+noscript a {
+  color: var(--mint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* ------------------------------------------------------------------ header */
 
 .topbar {
