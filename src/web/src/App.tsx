@@ -295,7 +295,7 @@ function App() {
               <p>A database client for the terminal. Built with OpenTUI, Effect and Bun.</p>
             </div>
             <div>
-              <h4>project</h4>
+              <h2>project</h2>
               <div className="footer-links">
                 <a href={REPO_URL} target="_blank" rel="noreferrer">
                   github ↗
@@ -309,7 +309,7 @@ function App() {
               </div>
             </div>
             <div>
-              <h4>install</h4>
+              <h2>install</h2>
               <div className="footer-links">
                 <a href="#download">download</a>
                 <a
