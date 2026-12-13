@@ -8,19 +8,19 @@ const splitAt = hostIndex === -1 ? command.length : hostIndex + hostMarker.lengt
 const commandHead = command.slice(0, splitAt)
 const commandTail = command.slice(splitAt)
 
-export function InstallCommand() {
+export function InstallCommand({ className = "" }: { className?: string }) {
   return (
-    <div className="install-command">
-      <span className="prompt" aria-hidden="true">
+    <div className={`flex min-w-0 items-start gap-2.5 rounded-surface px-3 py-[11px] ${className}`.trim()}>
+      <span className="pt-px text-xs text-accent" aria-hidden="true">
         $
       </span>
-      <code>
-        <span className="cmd-url">
+      <code className="flex-1 overflow-wrap-anywhere font-[inherit] text-[10px] leading-[1.7] whitespace-normal text-accentsoft">
+        <span>
           {commandHead}
           <wbr />
           {commandTail}
         </span>{" "}
-        <span className="cmd-pipe">| {pipe}</span>
+        <span className="whitespace-nowrap">| {pipe}</span>
       </code>
       <CopyButton text={INSTALL_COMMAND} />
     </div>

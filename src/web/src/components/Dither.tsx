@@ -4,6 +4,10 @@ type DitherProps = {
   className?: string
   seed?: number
   pixel?: number
+  /** RGB triple, so bands can borrow any terminal slot. */
+  color?: string
+  /** "band" is the horizontal wave used for strips; "glow" is a radial gradient fading into sparse dither islands. */
+  variant?: "band" | "glow"
 }
 
 const BAYER = [
@@ -18,7 +22,13 @@ const BAYER = [
  * the texture does not shimmer between renders; ResizeObserver redraws it on
  * layout changes.
  */
-export function Dither({ className = "", seed = 1, pixel = 3 }: DitherProps) {
+export function Dither({
+  className = "",
+  seed = 1,
+  pixel = 3,
+  color = "158, 196, 159",
+  variant = "band",
+}: DitherProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -43,16 +53,23 @@ export function Dither({ className = "", seed = 1, pixel = 3 }: DitherProps) {
 
       for (let y = 0; y < rows; y += 1) {
         const ny = y / Math.max(1, rows - 1)
-        const envelope = Math.sin(Math.PI * ny) ** 0.7
 
         for (let x = 0; x < columns; x += 1) {
           const nx = x / Math.max(1, columns - 1)
-          const wave = 0.5 + 0.5 * Math.sin(nx * Math.PI * 2.4 + seed * 1.7)
-          const value = wave * envelope
+          let value: number
+          if (variant === "glow") {
+            const dx = (nx - 0.5) * 1.45
+            const dy = (ny - 0.38) * 1.45
+            value = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy)) ** 1.25
+          } else {
+            const envelope = Math.sin(Math.PI * ny) ** 0.7
+            const wave = 0.5 + 0.5 * Math.sin(nx * Math.PI * 2.4 + seed * 1.7)
+            value = wave * envelope
+          }
           const threshold = (BAYER[y % 4][x % 4] + 0.5) / 16
 
           if (value > threshold) {
-            context.fillStyle = `rgba(124, 245, 176, ${(0.12 + value * 0.58).toFixed(3)})`
+            context.fillStyle = `rgba(${color}, ${(0.12 + value * 0.58).toFixed(3)})`
             context.fillRect(x * pixel, y * pixel, pixel, pixel)
           }
         }
@@ -63,7 +80,7 @@ export function Dither({ className = "", seed = 1, pixel = 3 }: DitherProps) {
     const observer = new ResizeObserver(draw)
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [seed, pixel])
+  }, [seed, pixel, color, variant])
 
-  return <canvas ref={canvasRef} className={`dither ${className}`.trim()} aria-hidden="true" />
+  return <canvas ref={canvasRef} className={`block h-full w-full ${className}`.trim()} aria-hidden="true" />
 }

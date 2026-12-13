@@ -35,8 +35,17 @@ export function CopyButton({ text, label = "copy" }: CopyButtonProps) {
     timerRef.current = window.setTimeout(() => setCopied(false), 1800)
   }
 
+  const stateClasses = copied
+    ? "border-accent bg-accent/6 text-accent"
+    : "border-linebright bg-transparent text-muted hover:border-accent hover:bg-accent/6 hover:text-accent"
+
   return (
-    <button type="button" className={`copy${copied ? " is-copied" : ""}`} onClick={copy} aria-live="polite">
+    <button
+      type="button"
+      className={`flex-none rounded-surface border px-2 py-[5px] font-[inherit] text-[9px] tracking-[0.1em] uppercase transition-colors duration-150 ${stateClasses}`}
+      onClick={copy}
+      aria-live="polite"
+    >
       {copied ? "copied ✓" : label}
     </button>
   )
