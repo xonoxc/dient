@@ -1,3 +1,5 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-pixel";
 @import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
 
@@ -16,7 +18,7 @@
   --color-ink: #f0f0f0;
   --color-paper: #e7e7e7;
   --color-muted: #a1aaaf;
-  --color-faint: #6e7a80;
+  --color-faint: #849198;
   --color-accent: #9ec49f;
   --color-accentsoft: #c3dbc2;
   --color-accentdim: #6f8a73;
@@ -28,9 +30,11 @@
   --color-rose: #c49ea0;
   --color-warn: #c4c19e;
 
+  --font-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-pixel: "Geist Pixel Variable", "Geist Pixel", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --radius-surface: 3px;
+  --radius-surface: 8px;
 
   --breakpoint-tablet: 1080px;
   --breakpoint-phone: 760px;
@@ -74,7 +78,7 @@
       radial-gradient(1100px 620px at 74% -12%, rgba(158, 196, 159, 0.055), transparent 62%),
       radial-gradient(900px 500px at 8% 12%, rgba(138, 172, 171, 0.035), transparent 60%), var(--color-bg);
     color: var(--color-paper);
-    font-family: var(--font-mono);
+    font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
@@ -122,14 +126,14 @@
 
   kbd {
     display: inline-block;
-    padding: 2px 5px;
-    border: 1px solid var(--color-linebright);
-    border-radius: var(--radius-surface);
+    padding: 3px 7px;
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
     background: #222b32;
     color: var(--color-accentsoft);
-    font-family: inherit;
-    font-size: 8.5px;
-    line-height: 1.4;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
     letter-spacing: 0.02em;
     white-space: nowrap;
   }
@@ -165,6 +169,18 @@
 }
 
 @layer components {
+  /* Rounded tile wall framing the hero: cells dissolve under the center copy. */
+  .tile-field {
+    mask-image:
+      radial-gradient(ellipse 60% 68% at 50% 44%, transparent 30%, rgba(0, 0, 0, 0.55) 58%, black 82%),
+      linear-gradient(to bottom, black 0%, black 54%, rgba(0, 0, 0, 0.88) 78%, rgba(0, 0, 0, 0.6) 100%);
+    -webkit-mask-image:
+      radial-gradient(ellipse 60% 68% at 50% 44%, transparent 30%, rgba(0, 0, 0, 0.55) 58%, black 82%),
+      linear-gradient(to bottom, black 0%, black 54%, rgba(0, 0, 0, 0.88) 78%, rgba(0, 0, 0, 0.6) 100%);
+    mask-composite: intersect;
+    -webkit-mask-composite: source-in;
+  }
+
   /* Hero backdrop: soft glow + faint grid. Positioned pseudos stay behind the
      same-plane hero copy and dither canvas. */
   .hero-bg::before {
@@ -188,6 +204,22 @@
     background-size: 80px 80px;
     mask-image: radial-gradient(ellipse at 70% 30%, black, transparent 70%);
     pointer-events: none;
+  }
+
+  /* Double-frame the hero label: thick border, gap, then a fine outer outline. */
+  .hero-badge {
+    outline: 1px solid rgba(158, 196, 159, 0.38);
+    outline-offset: 3px;
+  }
+
+
+  /* Terminal-style backslash hatch for framed labels. */
+  .backslash-pattern {
+    background-image: repeating-linear-gradient(
+      45deg,
+      transparent 0 3px,
+      rgba(158, 196, 159, 0.15) 3px 4px
+    );
   }
 
   /* Boot intro scanlines + sweeping highlight. */

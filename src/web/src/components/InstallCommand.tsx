@@ -10,11 +10,11 @@ const commandTail = command.slice(splitAt)
 
 export function InstallCommand({ className = "" }: { className?: string }) {
   return (
-    <div className={`flex min-w-0 items-start gap-2.5 rounded-surface px-3 py-[11px] ${className}`.trim()}>
-      <span className="pt-px text-xs text-accent" aria-hidden="true">
+    <div className={`flex min-w-0 items-start gap-2.5 rounded-surface px-3 py-3 ${className}`.trim()}>
+      <span className="pt-px font-mono text-xs text-accent" aria-hidden="true">
         $
       </span>
-      <code className="flex-1 overflow-wrap-anywhere font-[inherit] text-[10px] leading-[1.7] whitespace-normal text-accentsoft">
+      <code className="flex-1 overflow-wrap-anywhere font-mono text-[12px] leading-[1.7] whitespace-normal text-accentsoft">
         <span>
           {commandHead}
           <wbr />

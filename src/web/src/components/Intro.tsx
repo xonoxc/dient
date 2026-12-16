@@ -95,20 +95,30 @@ export function Intro() {
 
   return (
     <div
-      className={`fixed inset-0 z-500 grid cursor-pointer place-items-center bg-bg bg-[radial-gradient(760px_420px_at_50%_42%,rgba(158,196,159,0.05),transparent_70%)] p-8 max-mini:p-[18px] ${phase === "exit" ? "animate-bootexit" : ""}`}
+      className={`fixed inset-0 z-500 grid cursor-pointer place-items-center bg-bg bg-[radial-gradient(760px_420px_at_50%_42%,rgba(158,196,159,0.06),transparent_70%)] p-8 max-mini:p-[18px] ${phase === "exit" ? "animate-bootexit" : ""}`}
       aria-hidden="true"
       onClick={dismiss}
     >
       <div className="boot-scan pointer-events-none absolute inset-0 overflow-hidden" />
-      <div className="relative w-[min(680px,100%)] text-muted before:absolute before:-top-[18px] before:-left-[18px] before:h-3.5 before:w-3.5 before:border-t before:border-l before:border-solid before:border-linebright before:content-[''] after:absolute after:-right-[18px] after:-bottom-[18px] after:h-3.5 after:w-3.5 after:border-r after:border-b after:border-solid after:border-linebright after:content-[''] max-mini:before:-top-[10px] max-mini:before:-left-[10px] max-mini:after:-right-[10px] max-mini:after:-bottom-[10px]">
-        <pre className="animate-bootlogo mb-[26px] font-mono text-[clamp(12px,1.7vw,18px)] leading-[1.06] whitespace-pre text-accent [text-shadow:0_0_32px_rgba(158,196,159,0.22)]">
+      <div className="relative w-[min(680px,100%)] overflow-hidden rounded-[18px] border border-line bg-panel/45 p-7 font-mono text-muted shadow-[0_32px_120px_rgba(0,0,0,0.5)] backdrop-blur-sm max-mini:p-5">
+        <div className="mb-5 flex items-center gap-3 border-b border-line pb-4">
+          <span className="flex items-center gap-1.5" aria-hidden="true">
+            <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
+            <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
+            <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
+          </span>
+          <span className="text-[11px] tracking-[0.14em] text-faint uppercase">dient — boot</span>
+          <span className="ml-auto text-[11px] text-gold">keyboard first</span>
+        </div>
+
+        <pre className="animate-bootlogo mb-6 font-mono text-[clamp(10px,1.5vw,15px)] leading-[1.08] whitespace-pre text-accent [text-shadow:0_0_32px_rgba(158,196,159,0.22)]">
           {LOGO}
         </pre>
 
         <div className="flex flex-col gap-[7px] border-t border-line pt-4 pb-5">
           {LINES.map((line, index) => (
             <p
-              className="m-0 grid animate-bootline grid-cols-[54px_44px_96px_1fr] gap-2.5 text-[10.5px] tracking-[0.02em] opacity-0 max-mini:grid-cols-[44px_40px_1fr] max-mini:text-[9.5px]"
+              className="m-0 grid animate-bootline grid-cols-[54px_44px_96px_1fr] gap-2.5 text-[12px] tracking-[0.02em] opacity-0 max-mini:grid-cols-[44px_40px_1fr] max-mini:text-[11px]"
               key={line.label}
               style={{ animationDelay: `${360 + index * 190}ms` }}
             >
@@ -124,11 +134,11 @@ export function Intro() {
           ))}
         </div>
 
-        <div className="h-[3px] bg-line">
-          <span className="block h-full w-full origin-left animate-bootfill bg-accent" />
+        <div className="h-[3px] overflow-hidden rounded-full bg-line">
+          <span className="block h-full w-full origin-left animate-bootfill rounded-full bg-accent" />
         </div>
 
-        <div className="mt-3 flex justify-between gap-4 text-[9px] tracking-[0.12em] text-faint uppercase max-mini:flex-col max-mini:gap-1">
+        <div className="mt-3 flex justify-between gap-4 text-[11px] tracking-[0.12em] text-faint uppercase max-mini:flex-col max-mini:gap-1">
           <span>dient — database client for the terminal</span>
           <span className="text-gold">press any key</span>
         </div>
