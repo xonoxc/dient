@@ -485,8 +485,8 @@ function Download({
         </FramedHeading>
 
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
-          <div className="mx-auto max-w-[800px]">
-            <div className="overflow-hidden rounded border border-line outline outline-pink-50/10 outline-double bg-panel/30 p-4">
+          <div className="mx-auto max-w-200 outline outline-pink-50/10 rounded-md outline-double p-2">
+            <div className="overflow-hidden rounded border-b border-line bg-panel/30">
               <div className="flex items-center gap-2.25 border-b border-line px-5 py-4 text-[11px] tracking-[0.14em] text-muted uppercase max-mini:flex-wrap">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
