@@ -2,7 +2,6 @@ import { useMemo, type ReactNode } from "react"
 import { DataFlow } from "./components/DataFlow"
 import { Dither } from "./components/Dither"
 import { InstallCommand } from "./components/InstallCommand"
-import { Intro } from "./components/Intro"
 import { TileField } from "./components/TileField"
 import { extras, features, type Feature } from "./data/features"
 import {
@@ -48,16 +47,6 @@ function BrandMark() {
       aria-hidden="true"
     >
       ▚
-    </span>
-  )
-}
-
-function ChromeDots() {
-  return (
-    <span className="flex items-center gap-1.5" aria-hidden="true">
-      <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
-      <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
-      <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
     </span>
   )
 }
@@ -110,9 +99,7 @@ function SectionHeading({
       <h2 className="mt-5 font-pixel text-[clamp(2.1rem,4.6vw,3.8rem)] leading-[1.08] font-normal tracking-[-0.015em] text-balance text-paper">
         {title}
       </h2>
-      <p className={`mt-4 max-w-[58ch] text-[14px] leading-[1.85] text-muted ${centered ? "mx-auto" : ""}`}>
-        {copy}
-      </p>
+      <p className={`mt-4 max-w-[58ch] text-[14px] leading-[1.85] text-muted ${centered ? "mx-auto" : ""}`}>{copy}</p>
     </div>
   )
 }
@@ -171,9 +158,7 @@ function FramedHeading({
       <>
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line font-mono text-[11px] tracking-[0.14em] text-faint uppercase">
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">{meta}</span>
-          <span className="flex items-center justify-center border-x border-line px-3 py-3.5 text-muted">
-            {label}
-          </span>
+          <span className="flex items-center justify-center border-x border-line px-3 py-3.5 text-muted">{label}</span>
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">
             <span className="text-accentdim">[ {index} ]</span>
           </span>
@@ -207,11 +192,11 @@ function FramedHeading({
 function Header({ version, stars }: { version: string; stars: string | null }) {
   return (
     <header className="absolute inset-x-0 top-0 z-50">
-      <div className="wrap-x flex h-[76px] items-center justify-between gap-5">
+      <div className="wrap-x flex h-19 items-center justify-between gap-5">
         <a className="group inline-flex items-center gap-2.5" href="#top" aria-label="dient, back to top">
           <BrandMark />
           <span className="font-pixel text-[17px] font-normal tracking-[-0.01em] text-paper">dient</span>
-          <span className="hidden rounded-full border border-line px-2 py-0.5 text-[11px] tracking-[0.1em] text-gold sm:inline">
+          <span className="hidden rounded-full border border-line px-2 py-0.5 text-[11px] tracking-widest text-gold sm:inline">
             {version}
           </span>
         </a>
@@ -260,7 +245,7 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
         <Dither seed={3} variant="glow" />
       </div>
 
-      <div className="relative z-10 mx-auto w-[min(1120px,calc(100%_-_var(--gutter)*2))] pt-[176px] pb-0 text-center max-phone:pt-[136px]">
+      <div className="relative z-10 mx-auto w-[min(1120px,calc(100%-var(--gutter)*2))] pt-44 pb-0 text-center max-phone:pt-34">
         <span className="hero-badge relative inline-flex overflow-hidden rounded-[7px] border-2 border-linebright/80 bg-panel/50 text-[12px] text-muted shadow-[0_0_0_1px_rgba(0,0,0,0.35)] backdrop-blur-sm">
           <span className="backslash-pattern pointer-events-none absolute inset-0" aria-hidden="true" />
           <span className="relative z-10 inline-flex items-center gap-2 px-3.5 py-1.5">
@@ -277,7 +262,7 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
         </span>
 
         <h1
-          className="mx-auto mt-7 max-w-[1080px] font-pixel text-[clamp(2.65rem,5.8vw,5rem)] leading-[1.02] font-normal tracking-[-0.02em] text-balance text-paper"
+          className="mx-auto mt-7 max-w-270 font-pixel text-[clamp(2.65rem,5.8vw,5rem)] leading-[1.02] font-normal tracking-[-0.02em] text-balance text-paper"
           id="hero-title"
         >
           Browse your stack.
@@ -285,10 +270,10 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
           <span className="text-accent">Right from the terminal.</span>
         </h1>
 
-        <p className="mx-auto mt-6 max-w-[570px] text-[15px] leading-[1.85] text-muted [&_strong]:font-medium [&_strong]:text-paper">
+        <p className="mx-auto mt-6 max-w-142.5 text-[15px] leading-[1.85] [&_strong]:font-medium [&_strong]:text-paper">
           dient is a keyboard-first client for <strong>PostgreSQL</strong>, <strong>MySQL</strong>,{" "}
-          <strong>SQLite</strong>, <strong>Redis</strong> and <strong>RabbitMQ</strong>. Fuzzy find a table, edit a
-          row, and get back to your shell.
+          <strong>SQLite</strong>, <strong>Redis</strong> and <strong>RabbitMQ</strong>. Fuzzy find a table, edit a row,
+          and get back to your shell.
         </p>
 
         <div className="mt-8 flex flex-wrap justify-center gap-3 max-mini:flex-col max-mini:items-stretch">
@@ -310,47 +295,46 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
             {stars ? <span className="text-accent">{stars}</span> : null}
           </a>
         </div>
-
       </div>
 
-      <div className="relative z-10 mt-[108px] flex w-full items-end justify-center max-phone:mt-16">
+      <div className="relative z-10 mt-27 flex w-full items-end justify-center max-phone:mt-16">
         <span className="h-0 flex-1 border-t border-line" aria-hidden="true" />
-        <div className="relative w-[min(840px,calc(100%_-_var(--gutter)*2))] shrink-0 rounded-t-[12px] bg-bg">
-            <span
-              className="pointer-events-none absolute inset-x-0 top-0 bottom-3 rounded-t-[12px] border-x border-t border-line"
-              aria-hidden="true"
-            />
-            <svg
-              className="pointer-events-none absolute bottom-0 -left-3 h-3 w-3 overflow-visible text-line"
-              viewBox="0 0 12 12"
-              aria-hidden="true"
-            >
-              <path className="fill-bg" d="M12 0A12 12 0 0 1 0 12L12 12Z" />
-              <path d="M12 0A12 12 0 0 1 0 12" fill="none" stroke="currentColor" />
-            </svg>
-            <svg
-              className="pointer-events-none absolute right-[-12px] bottom-0 h-3 w-3 scale-x-[-1] overflow-visible text-line"
-              viewBox="0 0 12 12"
-              aria-hidden="true"
-            >
-              <path className="fill-bg" d="M12 0A12 12 0 0 1 0 12L12 12Z" />
-              <path d="M12 0A12 12 0 0 1 0 12" fill="none" stroke="currentColor" />
-            </svg>
-            <div className="relative p-[10px]">
-              <div className="relative rounded-[10px] border border-line bg-panel/35 p-2 text-left shadow-[0_8px_24px_rgba(0,0,0,0.2)] backdrop-blur-[2px]">
-                <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-[11px] tracking-[0.14em] text-faint uppercase">
-                  <span className="flex items-center gap-2">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_10px_rgba(158,196,159,0.7)]"
-                      aria-hidden="true"
-                    />
-                    install in one command
-                  </span>
-                  <span className="hidden sm:inline">linux · macos</span>
-                </div>
-                <InstallCommand className="border border-line/80 bg-bg/70" />
+        <div className="relative w-[min(840px,calc(100%-var(--gutter)*2))] shrink-0 rounded-t-xl bg-bg">
+          <span
+            className="pointer-events-none absolute inset-x-0 top-0 bottom-3 rounded-t-xl border-x border-t border-line"
+            aria-hidden="true"
+          />
+          <svg
+            className="pointer-events-none absolute bottom-0 -left-3 h-3 w-3 overflow-visible text-line"
+            viewBox="0 0 12 12"
+            aria-hidden="true"
+          >
+            <path className="fill-bg" d="M12 0A12 12 0 0 1 0 12L12 12Z" />
+            <path d="M12 0A12 12 0 0 1 0 12" fill="none" stroke="currentColor" />
+          </svg>
+          <svg
+            className="pointer-events-none absolute -right-3 bottom-0 h-3 w-3 scale-x-[-1] overflow-visible text-line"
+            viewBox="0 0 12 12"
+            aria-hidden="true"
+          >
+            <path className="fill-bg" d="M12 0A12 12 0 0 1 0 12L12 12Z" />
+            <path d="M12 0A12 12 0 0 1 0 12" fill="none" stroke="currentColor" />
+          </svg>
+          <div className="relative p-2.5">
+            <div className="relative rounded-[10px] border border-line bg-panel/35 p-2 text-left shadow-[0_8px_24px_rgba(0,0,0,0.2)] backdrop-blur-[2px]">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-[11px] tracking-[0.14em] text-faint uppercase">
+                <span className="flex items-center gap-2">
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_10px_rgba(158,196,159,0.7)]"
+                    aria-hidden="true"
+                  />
+                  install in one command
+                </span>
+                <span className="hidden sm:inline">linux · macos</span>
               </div>
+              <InstallCommand className="border border-line/80 bg-bg/70" />
             </div>
+          </div>
         </div>
         <span className="h-0 flex-1 border-t border-line" aria-hidden="true" />
       </div>
@@ -376,16 +360,9 @@ function Showcase() {
 
         <div className="relative p-6 max-phone:p-4">
           <figure className="relative m-0">
-            <div className="relative overflow-hidden rounded-[14px] border border-line bg-[#12181d]">
-              <div className="flex items-center gap-3 border-b border-line px-5 py-3.5 font-mono max-phone:px-4">
-                <ChromeDots />
-                <span className="truncate text-[12px] text-muted">dient — explorer</span>
-                <span className="ml-auto hidden text-[11px] tracking-[0.14em] text-faint uppercase sm:inline">
-                  live grid
-                </span>
-              </div>
+            <div className="relative overflow-hidden rounded outline outline-pink-50/10 border-line bg-[#12181d]">
               <img
-                className="block h-auto w-full"
+                className="block h-auto w-fullp p-1 border-pink-50"
                 src="/dient_latest.png"
                 alt="The dient terminal interface: a project tree on the left, the audit log data grid in the middle, and a status bar along the bottom."
                 width={1912}
@@ -393,12 +370,6 @@ function Showcase() {
                 loading="lazy"
               />
             </div>
-            <figcaption className="mt-5 flex justify-between gap-4 px-1 text-[11px] tracking-[0.12em] text-faint uppercase max-phone:flex-col max-phone:gap-1">
-              <span>
-                <span className="text-accentdim">FIG. 01</span> — the grid
-              </span>
-              <span>audit log, paging and the status bar</span>
-            </figcaption>
           </figure>
         </div>
       </div>
@@ -441,10 +412,10 @@ function Features() {
         </FramedHeading>
 
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
-          <div className="grid grid-cols-3 gap-4 max-tablet:grid-cols-2 max-phone:grid-cols-1">
+          <div className="grid grid-cols-3 gap-2 max-tablet:grid-cols-2 max-phone:grid-cols-1 outline p-1.5 outline-pink-50/10 rounded-md outline-double">
             {features.map(feature => (
               <article
-                className="group flex min-h-[230px] flex-col rounded-[14px] border border-line bg-panel/25 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-linebright hover:bg-panel/45"
+                className="group flex min-h-57.5 flex-col rounded border border-line bg-panel/25 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-linebright hover:bg-panel/45"
                 key={feature.index}
               >
                 <div className="flex items-center justify-between text-[11px] tracking-[0.14em] text-faint uppercase">
@@ -454,7 +425,7 @@ function Features() {
                   </span>
                   <span>{feature.index}</span>
                 </div>
-                <h3 className="mt-8 text-[17px] font-semibold tracking-[-0.025em] text-paper">{feature.title}</h3>
+                <h3 className="mt-8 text-[17px] font-semibold tracking-tight text-paper">{feature.title}</h3>
                 <p className="mt-2.5 flex-1 text-[13px] leading-[1.8] text-muted">{feature.description}</p>
                 <div className="mt-5 flex flex-wrap gap-1.5">
                   {feature.keys.map(key => (
@@ -465,7 +436,7 @@ function Features() {
             ))}
           </div>
 
-          <div className="mt-4 overflow-hidden rounded-[14px] border border-line bg-panel/20">
+          <div className="mt-4 overflow-hidden rounded outline outline-pink-50/10 border border-line bg-panel/20">
             <div className="border-b border-line px-5 py-3.5 text-[11px] tracking-[0.16em] text-faint uppercase">
               also in the box
             </div>
@@ -514,111 +485,86 @@ function Download({
         </FramedHeading>
 
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
-          <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] items-start gap-4 max-tablet:grid-cols-1">
-          <div className="overflow-hidden rounded-[16px] border border-line bg-panel/30">
-            <div className="flex items-center gap-[9px] border-b border-line px-5 py-4 text-[11px] tracking-[0.14em] text-muted uppercase max-mini:flex-wrap">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  status === "error"
-                    ? "animate-none bg-rose shadow-none"
+          <div className="mx-auto max-w-[800px]">
+            <div className="overflow-hidden rounded border border-line outline outline-pink-50/10 outline-double bg-panel/30 p-4">
+              <div className="flex items-center gap-2.25 border-b border-line px-5 py-4 text-[11px] tracking-[0.14em] text-muted uppercase max-mini:flex-wrap">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    status === "error"
+                      ? "animate-none bg-rose shadow-none"
+                      : status === "loading"
+                        ? "animate-pulse bg-warn shadow-[0_0_10px_rgba(196,193,158,0.4)] [animation-duration:1s]"
+                        : "animate-pulse bg-accent shadow-[0_0_10px_rgba(158,196,159,0.55)]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {status === "error"
+                    ? "release feed offline"
                     : status === "loading"
-                      ? "animate-pulse bg-warn shadow-[0_0_10px_rgba(196,193,158,0.4)] [animation-duration:1s]"
-                      : "animate-pulse bg-accent shadow-[0_0_10px_rgba(158,196,159,0.55)]"
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                {status === "error"
-                  ? "release feed offline"
-                  : status === "loading"
-                    ? "fetching latest release"
-                    : "latest release"}
-              </span>
-              <span className="ml-auto text-[12px] tracking-normal text-gold normal-case max-mini:ml-0" aria-live="polite">
-                {version}
-              </span>
-            </div>
+                      ? "fetching latest release"
+                      : "latest release"}
+                </span>
+                <span
+                  className="ml-auto text-[12px] tracking-normal text-gold normal-case max-mini:ml-0"
+                  aria-live="polite"
+                >
+                  {version}
+                </span>
+              </div>
 
-            <div>
-              {release.assets.map(asset => {
-                const recommended = isRecommended(asset, platform)
-                return (
-                  <a
-                    className={`grid grid-cols-[1.05fr_0.65fr_auto_auto_20px] items-center gap-3 border-b border-line px-5 py-3.5 text-muted transition-colors duration-100 last:border-b-0 hover:bg-accent/5 hover:text-paper max-phone:grid-cols-[1fr_0.6fr_auto_18px] max-mini:grid-cols-[1fr_0.5fr_18px] ${
-                      recommended ? "bg-accent/[0.055] shadow-[inset_2px_0_0_var(--color-accent)]" : ""
-                    }`}
-                    href={asset.url}
-                    key={asset.name}
-                  >
-                    <span className="text-[14px] text-paper">
-                      {asset.os === "darwin" ? "macOS" : asset.os === "linux" ? "Linux" : "Unknown"}
-                    </span>
-                    <span className="text-[11px] tracking-[0.1em] text-faint uppercase">
-                      {asset.arch === "unknown" ? "—" : asset.arch}
-                    </span>
-                    {recommended ? (
-                      <span className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-[0.1em] text-accent uppercase max-phone:hidden">
-                        your machine
+              <div>
+                {release.assets.map(asset => {
+                  const recommended = isRecommended(asset, platform)
+                  return (
+                    <a
+                      className={`grid grid-cols-[1.05fr_0.65fr_auto_auto_20px] items-center gap-3 border-line px-5 py-3.5 text-muted transition-colors duration-100 last:border-b-0 hover:bg-accent/5 hover:text-paper max-phone:grid-cols-[1fr_0.6fr_auto_18px] max-mini:grid-cols-[1fr_0.5fr_18px] ${
+                        recommended ? "bg-accent/5.5 shadow-[inset_2px_0_0_var(--color-accent)]" : ""
+                      }`}
+                      href={asset.url}
+                      key={asset.name}
+                    >
+                      <span className="text-[14px] text-paper">
+                        {asset.os === "darwin" ? "macOS" : asset.os === "linux" ? "Linux" : "Unknown"}
                       </span>
-                    ) : (
-                      <span
-                        className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-[0.1em] text-accent uppercase invisible max-phone:hidden"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="text-right text-[11px] whitespace-nowrap text-faint max-mini:hidden">
-                      {formatSize(asset.size)}
-                    </span>
-                    <span className="text-right text-xs text-accent" aria-hidden="true">
-                      ↓
-                    </span>
-                  </a>
-                )
-              })}
+                      <span className="text-[11px] tracking-widest text-faint uppercase">
+                        {asset.arch === "unknown" ? "—" : asset.arch}
+                      </span>
+                      {recommended ? (
+                        <span className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-widest text-accent uppercase max-phone:hidden">
+                          your machine
+                        </span>
+                      ) : (
+                        <span
+                          className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-widest text-accent uppercase invisible max-phone:hidden"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="text-right text-[11px] whitespace-nowrap text-faint max-mini:hidden">
+                        {formatSize(asset.size)}
+                      </span>
+                      <span className="text-right text-xs text-accent" aria-hidden="true">
+                        ↓
+                      </span>
+                    </a>
+                  )
+                })}
+              </div>
+
+              {status === "error" ? (
+                <p className="m-0 border-t border-line bg-rose/5 px-5 py-3 text-[12px] leading-[1.6] text-rose">
+                  Live release metadata is unavailable right now. These links point at the latest published release on
+                  GitHub.
+                </p>
+              ) : null}
+
+              <div className="flex justify-between gap-3 px-5 py-3.5 text-[11px] tracking-widest text-faint uppercase">
+                <span>{status === "ready" ? formatDate(release.publishedAt) : "github releases"}</span>
+                <a className="hover:text-accent" href={RELEASES_URL} target="_blank" rel="noreferrer">
+                  all releases ↗
+                </a>
+              </div>
             </div>
-
-            {status === "error" ? (
-              <p className="m-0 border-t border-line bg-rose/5 px-5 py-3 text-[12px] leading-[1.6] text-rose">
-                Live release metadata is unavailable right now. These links point at the latest published release on
-                GitHub.
-              </p>
-            ) : null}
-
-            <div className="flex justify-between gap-3 px-5 py-3.5 text-[11px] tracking-[0.1em] text-faint uppercase">
-              <span>{status === "ready" ? formatDate(release.publishedAt) : "github releases"}</span>
-              <a className="hover:text-accent" href={RELEASES_URL} target="_blank" rel="noreferrer">
-                all releases ↗
-              </a>
-            </div>
-          </div>
-
-          <aside className="flex flex-col rounded-[16px] border border-line bg-panel/30 p-6 max-phone:p-5">
-            <h3 className="text-[14px] font-semibold tracking-[-0.01em] text-paper">one command</h3>
-            <p className="mt-2 text-[13px] leading-[1.8] text-muted [&_code]:text-accentsoft">
-              The installer detects your OS and architecture, downloads the matching binary, and puts{" "}
-              <code>dient</code> on your PATH.
-            </p>
-            <InstallCommand className="mt-5 border border-line bg-bg/60" />
-            <ul className="m-0 mt-5 list-none border-t border-line p-0">
-              <li className="flex gap-3 border-b border-line py-2.5 text-[12px] leading-[1.5] text-muted">
-                <span className="flex-none pt-px text-[11px] text-accentdim">01</span> Linux or macOS, x64 or arm64
-              </li>
-              <li className="flex gap-3 border-b border-line py-2.5 text-[12px] leading-[1.5] text-muted">
-                <span className="flex-none pt-px text-[11px] text-accentdim">02</span> A truecolor terminal
-              </li>
-              <li className="flex gap-3 border-b border-line py-2.5 text-[12px] leading-[1.5] text-muted">
-                <span className="flex-none pt-px text-[11px] text-accentdim">03</span> Bun 1.3+ only to build from source
-              </li>
-            </ul>
-            <a
-              className="mt-5 inline-block self-start border-b border-golddim pb-0.5 text-[11px] tracking-[0.1em] text-gold uppercase hover:border-gold hover:text-ink"
-              href={`${REPO_URL}#getting-started-from-source`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              build from source ↗
-            </a>
-          </aside>
           </div>
         </div>
       </div>
@@ -629,7 +575,7 @@ function Download({
 function Footer({ version }: { version: string }) {
   return (
     <footer className="relative overflow-hidden bg-[linear-gradient(180deg,var(--color-bg),#141a20_100%)]">
-      <div className="h-[64px] border-b border-line opacity-70" aria-hidden="true">
+      <div className="h-16 border-b border-line opacity-70" aria-hidden="true">
         <Dither seed={2} />
       </div>
       <div className="wrap-x py-14 max-phone:py-10">
@@ -638,7 +584,7 @@ function Footer({ version }: { version: string }) {
             <a className="inline-flex items-center gap-2.5" href="#top">
               <BrandMark />
               <span className="font-pixel text-[16px] font-normal tracking-[-0.01em] text-paper">dient</span>
-              <span className="rounded-full border border-line px-2 py-0.5 text-[11px] tracking-[0.1em] text-gold">
+              <span className="rounded-full border border-line px-2 py-0.5 text-[11px] tracking-widest text-gold">
                 {version}
               </span>
             </a>
@@ -714,15 +660,7 @@ function App() {
 
   return (
     <>
-      <Intro />
       <div className="relative" id="top">
-        <a
-          className="fixed top-3 left-3 z-300 -translate-y-[160%] rounded-surface bg-accent px-3 py-2 text-[12px] tracking-[0.06em] text-bg focus:translate-y-0"
-          href="#main"
-        >
-          skip to content
-        </a>
-
         <Header version={version} stars={stars} />
 
         <main id="main">

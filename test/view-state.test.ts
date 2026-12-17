@@ -4,12 +4,7 @@
  * it instead of resetting to an unsorted first column.
  */
 import { describe, expect, test } from "bun:test"
-import {
-  parseTableViewState,
-  serializeTableViewState,
-  tableViewKey,
-  type TableViewState,
-} from "@/explorer/view-state"
+import { parseTableViewState, serializeTableViewState, tableViewKey, type TableViewState } from "@/explorer/view-state"
 
 describe("tableViewKey", () => {
   test("scopes the key to the connection and table", () => {
@@ -39,8 +34,24 @@ describe("parseTableViewState", () => {
   test("returns null for missing, malformed, or out-of-range data", () => {
     expect(parseTableViewState(undefined)).toBeNull()
     expect(parseTableViewState("not json")).toBeNull()
-    expect(parseTableViewState(JSON.stringify({ sort: { column: "", dir: "asc" }, search: "", activeColumn: 0 }))).toBeNull()
-    expect(parseTableViewState(JSON.stringify({ sort: { column: "id", dir: "sideways" }, search: "", activeColumn: 0 }))).toBeNull()
+    expect(
+      parseTableViewState(
+        JSON.stringify({
+          sort: { column: "", dir: "asc" },
+          search: "",
+          activeColumn: 0,
+        })
+      )
+    ).toBeNull()
+    expect(
+      parseTableViewState(
+        JSON.stringify({
+          sort: { column: "id", dir: "sideways" },
+          search: "",
+          activeColumn: 0,
+        })
+      )
+    ).toBeNull()
     expect(parseTableViewState(JSON.stringify({ sort: null, search: 7, activeColumn: 0 }))).toBeNull()
     expect(parseTableViewState(JSON.stringify({ sort: null, search: "", activeColumn: -1 }))).toBeNull()
     expect(parseTableViewState(JSON.stringify({ sort: null, search: "", activeColumn: 1.5 }))).toBeNull()

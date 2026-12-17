@@ -37,14 +37,10 @@ export function DataFlow() {
   return (
     <div className="relative">
       <div className="grid grid-cols-[minmax(0,1fr)_72px_minmax(0,1fr)] max-tablet:grid-cols-1">
-        <article className="relative flex min-h-[340px] min-w-0 flex-col font-mono">
+        <article className="relative flex min-h-85 min-w-0 flex-col font-mono">
           <div className="flex items-center gap-3 border-b border-line/70 px-6 pb-3.5 max-phone:px-4">
-            <span className="truncate text-[12px] tracking-[0.01em] text-muted">
-              postgres://prod/shop — read
-            </span>
-            <span className="ml-auto shrink-0 text-[11px] tracking-[0.14em] text-faint uppercase">
-              01 · read
-            </span>
+            <span className="truncate text-[12px] tracking-[0.01em] text-muted">postgres://prod/shop — read</span>
+            <span className="ml-auto shrink-0 text-[11px] tracking-[0.14em] text-faint uppercase">01 · read</span>
           </div>
 
           <div className="relative flex flex-1 flex-col justify-between gap-5 overflow-hidden px-6 py-6 max-phone:px-4 max-phone:py-5">
@@ -70,13 +66,11 @@ export function DataFlow() {
               </pre>
             </div>
 
-            <div className="relative grid grid-cols-3 divide-x divide-line/60 border-y border-line/60">
+            <div className="relative grid grid-cols-3 divide-x border-y border-line/60">
               {STATS.map(stat => (
                 <div className="px-4 py-3 first:pl-0 last:pr-0" key={stat.label}>
                   <div className="text-[11px] tracking-[0.12em] text-faint uppercase">{stat.label}</div>
-                  <div
-                    className={`mt-1 text-[14px] tabular-nums ${stat.accent ? "text-accent" : "text-paper"}`}
-                  >
+                  <div className={`mt-1 text-[14px] tabular-nums ${stat.accent ? "text-accent" : "text-paper"}`}>
                     {stat.value}
                   </div>
                 </div>
@@ -89,14 +83,16 @@ export function DataFlow() {
           className="relative flex flex-col items-center justify-center gap-3 border-x border-line/70 max-tablet:flex-row max-tablet:border-x-0 max-tablet:border-y max-tablet:py-5"
           aria-hidden="true"
         >
-          <span className="px-1 text-center text-[11px] tracking-[0.14em] whitespace-nowrap text-faint uppercase">50 rows</span>
+          <span className="px-1 text-center text-[11px] tracking-[0.14em] whitespace-nowrap text-faint uppercase">
+            50 rows
+          </span>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line/80 text-sm text-accent max-tablet:rotate-90">
             →
           </span>
-          <span className="h-8 w-px bg-gradient-to-b from-transparent via-linebright/60 to-transparent max-tablet:h-px max-tablet:w-8 max-tablet:bg-gradient-to-r" />
+          <span className="h-8 w-px bg-linear-to-b from-transparent via-linebright/60 to-transparent max-tablet:h-px max-tablet:w-8 max-tablet:bg-linear-to-r" />
         </div>
 
-        <article className="relative flex min-h-[340px] min-w-0 flex-col font-mono">
+        <article className="relative flex min-h-85 min-w-0 flex-col font-mono">
           <div className="flex items-center gap-3 border-b border-line/70 px-6 pb-3.5 max-phone:px-4">
             <span className="truncate text-[12px] tracking-[0.01em] text-muted">dient — orders</span>
             <span className="ml-auto shrink-0 text-[11px] tracking-[0.14em] text-faint uppercase">
@@ -175,12 +171,7 @@ export function DataFlow() {
         </div>
       </div>
 
-      <div className="flex justify-between gap-4 border-t border-line/70 px-6 py-3.5 text-[11px] tracking-[0.12em] text-faint uppercase max-phone:flex-col max-phone:gap-1 max-phone:px-4">
-        <span>
-          <span className="text-accentdim">FIG. 02</span> — the round trip
-        </span>
-        <span>read a page · render it · write it back</span>
-      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,760px)_minmax(0,1fr)] border-t border-line/70 max-tablet:grid-cols-1" />
     </div>
   )
 }
