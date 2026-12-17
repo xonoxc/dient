@@ -26,7 +26,7 @@ const TICKER = [
   "truecolor",
   "no browser",
   "single binary",
-]
+] as const
 
 const TINT: Record<Feature["category"], string> = {
   navigate: "text-accent",
@@ -91,7 +91,7 @@ function SectionHeading({
 }) {
   const centered = align === "center"
   return (
-    <div className={`${centered ? "mx-auto max-w-[800px] text-center" : "max-w-[640px] text-left"}`}>
+    <div className={`${centered ? "mx-auto max-w-200 text-center" : "max-w-160 text-left"}`}>
       <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/40 px-3 py-1 text-[11px] tracking-[0.16em] text-muted uppercase">
         <span className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_10px_rgba(158,196,159,0.6)]" />
         {kicker}
