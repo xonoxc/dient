@@ -117,6 +117,10 @@ export interface ConfigStoreService {
   readonly clearQueryHistory: (connectionId: ConnectionId) => Effect.Effect<void, ConfigError>
 
   readonly getSetting: (key: string) => Effect.Effect<string | undefined, ConfigError>
+  readonly listSettings: () => Effect.Effect<
+    ReadonlyArray<{ readonly key: string; readonly value: string }>,
+    ConfigError
+  >
   readonly setSetting: (key: string, value: string) => Effect.Effect<void, ConfigError>
   readonly deleteSetting: (key: string) => Effect.Effect<void, ConfigError>
 }
@@ -386,6 +390,14 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
       Effect.gen(function* () {
         const rows = yield* sql`SELECT value FROM settings WHERE key = ${key}`
         return rows[0]?.value as string | undefined
+      })
+    ),
+
+  listSettings: () =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`SELECT key, value FROM settings ORDER BY key`
+        return rows.map(row => ({ key: row.key as string, value: row.value as string }))
       })
     ),
 

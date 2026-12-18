@@ -27,14 +27,22 @@ export interface SeededConnection {
 
 type ConnectionFields = Partial<Omit<CreateConnectionInput, "databaseId">>
 
+export interface SeedConnectionOptions {
+  /** Project to seed into; defaults to `"cli"`. */
+  readonly projectName?: string
+  /** Point `session.last` at the seeded connection; defaults to true. */
+  readonly setSession?: boolean
+}
+
 /** The display name a URI seeds: its tail, or a host-based fallback. */
-const seedName = (parsed: ConnectionString): string => {
+export const seedName = (parsed: ConnectionString): string => {
   if (parsed.engine === "sqlite") return parsed.name || "sqlite"
   if (parsed.engine === "redis" || parsed.engine === "rabbitmq") return parsed.name
   return parsed.name ?? parsed.defaultDatabase ?? parsed.host
 }
 
-const connectionFields = (parsed: ConnectionString): ConnectionFields => {
+/** Map a parsed URI onto the connection fields stored in the config DB. */
+export const connectionFieldsFromParsed = (parsed: ConnectionString): ConnectionFields => {
   if (parsed.engine === "sqlite") return { filename: parsed.filename }
   if (parsed.engine === "redis") {
     return {
@@ -67,7 +75,8 @@ const connectionFields = (parsed: ConnectionString): ConnectionFields => {
 
 export const seedConnectionFromUri = (
   store: ConfigStoreService,
-  uri: string
+  uri: string,
+  options: SeedConnectionOptions = {}
 ): Effect.Effect<SeededConnection, Error> =>
   Effect.gen(function* () {
     const parsed = parseConnectionString(uri)
@@ -75,12 +84,14 @@ export const seedConnectionFromUri = (
       return yield* Effect.fail(new Error(`could not parse connection string: ${uri}`))
     }
 
+    const projectName = options.projectName ?? CLI_PROJECT_NAME
+    const setSession = options.setSession ?? true
     const name = seedName(parsed)
 
     const projects = yield* store.listProjects()
     const project =
-      projects.find(candidate => candidate.name === CLI_PROJECT_NAME) ??
-      (yield* store.createProject({ name: CLI_PROJECT_NAME }))
+      projects.find(candidate => candidate.name === projectName) ??
+      (yield* store.createProject({ name: projectName }))
 
     const databases = yield* store.listDatabases(project.id)
     const existing = databases.find(database => database.name === name && database.engine === parsed.engine)
@@ -89,12 +100,15 @@ export const seedConnectionFromUri = (
 
     const connections = yield* store.listConnections(database.id)
     const connection =
-      connections[0] ?? (yield* store.createConnection({ databaseId: database.id, ...connectionFields(parsed) }))
+      connections[0] ??
+      (yield* store.createConnection({ databaseId: database.id, ...connectionFieldsFromParsed(parsed) }))
 
-    yield* store.setSetting(
-      "session.last",
-      JSON.stringify({ projectId: project.id, connectionId: connection.id })
-    )
+    if (setSession) {
+      yield* store.setSetting(
+        "session.last",
+        JSON.stringify({ projectId: project.id, connectionId: connection.id })
+      )
+    }
 
     return { projectId: project.id, connectionId: connection.id, databaseName: database.name }
   })

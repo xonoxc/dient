@@ -123,15 +123,30 @@ export const fetchLatestRelease = (
 ): Effect.Effect<Option.Option<ReleaseInfo>, UpdateError> =>
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise({
-      try: () => fetchFn(LATEST_RELEASE_URL, { headers: { Accept: "application/vnd.github+json" } }),
-      catch: cause => new UpdateError({ message: "could not reach github releases", cause }),
+      try: () =>
+        fetchFn(LATEST_RELEASE_URL, {
+          headers: { Accept: "application/vnd.github+json" },
+        }),
+      catch: cause =>
+        new UpdateError({
+          message: "could not reach github releases",
+          cause,
+        }),
     })
     if (!response.ok) {
-      return yield* Effect.fail(new UpdateError({ message: `github releases answered ${response.status}` }))
+      return yield* Effect.fail(
+        new UpdateError({
+          message: `github releases answered ${response.status}`,
+        })
+      )
     }
     const payload = (yield* Effect.tryPromise({
       try: () => response.json(),
-      catch: cause => new UpdateError({ message: "github releases answered garbage", cause }),
+      catch: cause =>
+        new UpdateError({
+          message: "github releases answered garbage",
+          cause,
+        }),
     })) as GitHubReleaseResponse
     return parseRelease(payload)
   })

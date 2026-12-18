@@ -22,7 +22,7 @@ import { parseRedisCommand, formatRedisReply } from "@/redis/command"
 import { formatTtl } from "@/redis/format"
 import type { RedisKeyDraft, RedisKeyInfo, RedisPage, RedisRowUpdate } from "@/redis/types"
 import { useTable, type SortState, type UseTableResult } from "@/table/use-table"
-import { formatCell } from "@/table/use-table"
+import { rowMatches } from "@/table/filter"
 import { parseTableViewState, serializeTableViewState, tableViewKey } from "@/explorer/view-state"
 
 export type PanelFocus = "sidebar" | "table"
@@ -157,13 +157,7 @@ const PAGE_SIZE = 200
  */
 const describeTarget = (target: SidebarNode): string => target.database?.name ?? target.label
 
-/** Case-insensitive substring match across every cell (formatted like the
-    table renders them), so `/alice` finds "alice" even in `alice@example.com`. */
-export const rowMatches = (row: Record<string, unknown>, query: string): boolean => {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return true
-  return Object.values(row).some(value => formatCell(value).toLowerCase().includes(needle))
-}
+export { rowMatches } from "@/table/filter"
 
 export const useExplorer = (): UseExplorerResult => {
   const { configStore, connectionManager, schemaInspector, redisInspector, queryExecutor, errorLog } = useServices()

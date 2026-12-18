@@ -6,7 +6,8 @@
  */
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { seedConnectionFromUri } from "@/connection/seed"
+import { connectionFieldsFromParsed, seedConnectionFromUri } from "@/connection/seed"
+import { parseConnectionString } from "@/connection/parse"
 import { freshConfigFile, freshSqliteDataFile, resolveTestServices } from "@test/support/services-fixture"
 
 const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect)
@@ -79,5 +80,106 @@ describe("seedConnectionFromUri", () => {
       Effect.flip(seedConnectionFromUri(services.store, "postgres://[bad"))
     )
     expect(result.message).toContain("could not parse")
+  })
+
+  test("setSession false leaves session.last untouched", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    const filename = freshSqliteDataFile("users")
+
+    const seeded = await run(seedConnectionFromUri(services.store, filename, { setSession: false }))
+
+    expect(seeded.connectionId).toBeDefined()
+    expect(await run(services.store.getSetting("session.last"))).toBeUndefined()
+  })
+
+  test("setSession false does not overwrite an existing session.last", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    const filename = freshSqliteDataFile("users")
+    await run(services.store.setSetting("session.last", '{"existing":true}'))
+
+    await run(seedConnectionFromUri(services.store, filename, { setSession: false }))
+
+    expect(await run(services.store.getSetting("session.last"))).toBe('{"existing":true}')
+  })
+
+  test("custom projectName seeds into that project", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    const filename = freshSqliteDataFile("users")
+
+    const seeded = await run(seedConnectionFromUri(services.store, filename, { projectName: "work" }))
+
+    const projects = await run(services.store.listProjects())
+    expect(projects.map(project => project.name)).toEqual(["work"])
+    expect(projects[0]!.id).toBe(seeded.projectId)
+  })
+
+  test("idempotence is preserved with setSession false and custom projectName", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    const filename = freshSqliteDataFile("users")
+
+    const options = { projectName: "work", setSession: false }
+    const first = await run(seedConnectionFromUri(services.store, filename, options))
+    const second = await run(seedConnectionFromUri(services.store, filename, options))
+
+    expect(second.projectId).toBe(first.projectId)
+    expect(second.connectionId).toBe(first.connectionId)
+    expect(await run(services.store.listProjects())).toHaveLength(1)
+    const databases = await run(services.store.listDatabases(first.projectId as never))
+    expect(databases).toHaveLength(1)
+    expect(await run(services.store.listConnections(databases[0]!.id))).toHaveLength(1)
+  })
+})
+
+describe("connectionFieldsFromParsed", () => {
+  const parsed = (uri: string) => {
+    const value = parseConnectionString(uri)
+    expect(value).not.toBeNull()
+    return value!
+  }
+
+  test("maps sqlite URIs to filename", () => {
+    expect(connectionFieldsFromParsed(parsed("/tmp/data.db"))).toEqual({ filename: "/tmp/data.db" })
+  })
+
+  test("maps postgres/mysql URIs to host, port, credentials, and default database", () => {
+    expect(connectionFieldsFromParsed(parsed("postgres://amy:secret@db.example:5433/app"))).toEqual({
+      host: "db.example",
+      port: 5433,
+      user: "amy",
+      password: "secret",
+      defaultDatabase: "app",
+    })
+  })
+
+  test("maps redis URIs with default db index and TLS flag", () => {
+    expect(connectionFieldsFromParsed(parsed("redis://cache:6380"))).toMatchObject({
+      host: "cache",
+      port: 6380,
+      defaultDatabase: "0",
+    })
+    expect(connectionFieldsFromParsed(parsed("rediss://u:p@cache:6380/2"))).toEqual({
+      host: "cache",
+      port: 6380,
+      user: "u",
+      password: "p",
+      defaultDatabase: "2",
+      tls: true,
+    })
+  })
+
+  test("maps rabbitmq URIs with default vhost and TLS flag", () => {
+    expect(connectionFieldsFromParsed(parsed("rabbitmq://broker"))).toMatchObject({
+      host: "broker",
+      port: 15672,
+      defaultDatabase: "/",
+    })
+    expect(connectionFieldsFromParsed(parsed("amqps://u:p@broker/vhost"))).toEqual({
+      host: "broker",
+      port: 15671,
+      user: "u",
+      password: "p",
+      defaultDatabase: "vhost",
+      tls: true,
+    })
   })
 })

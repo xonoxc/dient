@@ -1,16 +1,31 @@
-import { createCliRenderer } from "@opentui/core"
-import { createRoot } from "@opentui/react"
 import { Effect } from "effect"
-import App from "@/app"
-import { Theme } from "@/theme"
-import { resolveAppServices } from "@/runtime"
-import { APP_VERSION } from "@/version"
-import { helpText, parseCli } from "@/cli"
-import { seedConnectionFromUri } from "@/connection/seed"
+import { routeArgv } from "@/cli/route"
+
+/* Headless commands are routed before any TUI/OpenTUI module is imported, so
+   a command never mounts a renderer. */
+const routed = routeArgv(process.argv.slice(2))
+if (routed.mode === "error") {
+  console.error(`dient: ${routed.message}`)
+  process.exit(2)
+}
+if (routed.mode === "command") {
+  const { runCli } = await import("@/cli/run")
+  const code = await Effect.runPromise(runCli(routed.argv, { configPath: routed.configPath }))
+  process.exit(code)
+}
+
+const { helpText, parseCli } = await import("@/cli")
+const { APP_VERSION } = await import("@/version")
+const { createCliRenderer } = await import("@opentui/core")
+const { createRoot } = await import("@opentui/react")
+const { default: App } = await import("@/app")
+const { Theme } = await import("@/theme")
+const { resolveAppServices } = await import("@/runtime")
+const { seedConnectionFromUri } = await import("@/connection/seed")
 
 /* Terminal flags are handled before a renderer exists: `--help` and
    `--version` are meant for scripts and package managers, and must not try to
-   take over the terminal. */
+   take over the terminal. No-args and unknown options keep the legacy path. */
 const cli = parseCli(process.argv.slice(2))
 if (!cli.ok) {
   console.error(`dient: ${cli.error}`)

@@ -8,11 +8,9 @@ import { useMemo, useState } from "react"
 import { Result } from "effect"
 import { stringifyJson } from "@/effect/json"
 import type { ColumnInfo } from "@/drivers/types"
+import { sortRows, type SortState } from "@/table/sort"
 
-export interface SortState {
-  readonly column: string
-  readonly dir: "asc" | "desc"
-}
+export type { SortState } from "@/table/sort"
 
 export const MIN_COL_WIDTH = 4
 export const MAX_COL_WIDTH = 28
@@ -106,19 +104,7 @@ export const useTable = (
 
   const clamp = (next: number): number => Math.max(0, Math.min(rows.length - 1, next))
 
-  const sortedRows = useMemo(() => {
-    if (!sort) return rows
-    const { column, dir } = sort
-    const factor = dir === "asc" ? 1 : -1
-    return [...rows].sort((a, b) => {
-      const av = a[column]
-      const bv = b[column]
-      if (av === null || av === undefined) return 1
-      if (bv === null || bv === undefined) return -1
-      if (typeof av === "number" && typeof bv === "number") return (av - bv) * factor
-      return String(av).localeCompare(String(bv), undefined, { numeric: true }) * factor
-    })
-  }, [rows, sort])
+  const sortedRows = useMemo(() => (sort ? sortRows(rows, sort) : rows), [rows, sort])
 
   /* Bounded sampling keeps width computation O(1) for huge tables. Widths are
      floored at MIN_COL_WIDTH (4): OpenTUI's flex layout collapses boxes

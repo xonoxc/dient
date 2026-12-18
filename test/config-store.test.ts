@@ -266,6 +266,53 @@ describe("Connection lookup", () => {
   })
 })
 
+describe("Settings", () => {
+  test("listSettings returns an empty array when no settings exist", async () => {
+    await run(
+      freshDb(),
+      Effect.gen(function* () {
+        const store = yield* ConfigStore
+        expect(yield* store.listSettings()).toEqual([])
+      })
+    )
+  })
+
+  test("listSettings returns settings sorted by key", async () => {
+    await run(
+      freshDb(),
+      Effect.gen(function* () {
+        const store = yield* ConfigStore
+        yield* store.setSetting("theme.mode", "dark")
+        yield* store.setSetting("pageSize", "100")
+        yield* store.setSetting("session.last", "{}")
+        expect(yield* store.listSettings()).toEqual([
+          { key: "pageSize", value: "100" },
+          { key: "session.last", value: "{}" },
+          { key: "theme.mode", value: "dark" },
+        ])
+      })
+    )
+  })
+
+  test("listSettings reflects set updates and deletes", async () => {
+    await run(
+      freshDb(),
+      Effect.gen(function* () {
+        const store = yield* ConfigStore
+        yield* store.setSetting("a", "1")
+        yield* store.setSetting("b", "2")
+        yield* store.setSetting("a", "updated")
+        expect(yield* store.listSettings()).toEqual([
+          { key: "a", value: "updated" },
+          { key: "b", value: "2" },
+        ])
+        yield* store.deleteSetting("a")
+        expect(yield* store.listSettings()).toEqual([{ key: "b", value: "2" }])
+      })
+    )
+  })
+})
+
 describe("Filesystem", () => {
   test("handles missing parent directory (creates it)", async () => {
     const dir = freshDb()

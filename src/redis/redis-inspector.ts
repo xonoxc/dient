@@ -9,7 +9,6 @@ import { QueryError } from "@/drivers/types"
 import { RedisDriver, type RedisDriverService } from "@/drivers/redis"
 import { describeError } from "@/errors/describe"
 import { parseRedisCommand } from "@/redis/command"
-import { isRedisScore } from "@/redis/format"
 import type {
   RedisKeyDraft,
   RedisKeyInfo,
