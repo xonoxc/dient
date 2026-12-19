@@ -22,6 +22,11 @@ const readLog = (path: string): Effect.Effect<string | null, CliFailure> =>
 
 export const show = (ctx: CliContext, tail: number | undefined): Effect.Effect<LogsShowResult, CliFailure> =>
   Effect.gen(function* () {
+    if (tail !== undefined && (!Number.isInteger(tail) || tail < 1 || tail > 2000)) {
+      return yield* Effect.fail(
+        new CliFailure({ code: "usage", message: "--tail must be an integer between 1 and 2000" })
+      )
+    }
     const contents = yield* readLog(ctx.logPath).pipe(
       Effect.catchIf(
         (failure: CliFailure) => failure.code === "not_found",

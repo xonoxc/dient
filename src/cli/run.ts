@@ -17,7 +17,7 @@ import { makeContext, type CliContext } from "./context"
 import { presenterLayer } from "./presenter"
 import { processReporter, reporterLayer, type ReporterService } from "./reporter"
 import { emitFailure } from "./output"
-import { CliFailure, exitCodeFor, failure } from "./errors"
+import { CliFailure, SilentExit, exitCodeFor, failure } from "./errors"
 import { mapError } from "./error-map"
 import { routeArgv, extractConfigPath } from "./route"
 import { resolveGlobalFlags } from "./global-flags"
@@ -63,6 +63,7 @@ const exitForCause = (
           ? (defect.success as unknown)
           : new Error("unknown failure")
 
+    if (value instanceof SilentExit) return value.code
     if (value instanceof CliError.ShowHelp) {
       if (value.errors.length === 0) return 0
       const usage = failure("usage", value.errors.map(error => error.message).join("; "))
@@ -81,6 +82,61 @@ const exitForCause = (
     const mapped = mapError(value, { log: makeErrorLog(logPath), source: "cli" })
     yield* emitFailure(ctx, mapped)
     return exitCodeFor(mapped.code)
+  })
+
+interface ExecuteCommandOptions {
+  readonly configPath?: string
+  readonly stdin?: string
+}
+
+/**
+ * Runs an already route-normalized command argv using the services currently
+ * in scope. App services and BunServices are inherited from the caller's
+ * context; only the per-invocation reporter, presenter, formatter and stdin
+ * are overridden. This lets `batch` run lines against the same service layer.
+ */
+const executeCommandInContext = (
+  normalized: ReadonlyArray<string>,
+  reporter: ReporterService,
+  logPath: string,
+  options: ExecuteCommandOptions = {}
+): Effect.Effect<number, never, any> =>
+  Effect.gen(function* () {
+    const mode = modeFromArgv(normalized)
+    const errorsRef = yield* Ref.make<ReadonlyArray<CliError.NonShowHelpErrors>>([])
+    const layer = Layer.mergeAll(
+      reporterLayer(reporter),
+      CliOutput.layer(CliOutput.defaultFormatter({ colors: false })),
+      presenterLayer(reporter, errorsRef),
+      stdinLayer(options.stdin)
+    )
+    const ctx = makeContext(
+      resolveGlobalFlags({
+        config: options.configPath,
+        human: mode.human,
+        pretty: mode.pretty,
+        readonly: mode.readOnly,
+      }),
+      reporter,
+      logPath
+    )
+    const program = Command.runWith(root as any, { version: APP_VERSION })(normalized)
+    const run = Effect.provide(program, layer) as Effect.Effect<number, never, any>
+    return yield* run.pipe(
+      Effect.as(0),
+      Effect.catchCause(cause => exitForCause(cause, ctx, logPath))
+    )
+  })
+
+/** Internal runner used by batch to execute one line in the caller's layer. */
+export const runCommandInContext = (
+  normalized: ReadonlyArray<string>,
+  reporter: ReporterService,
+  options: ExecuteCommandOptions & { readonly logPath: string }
+): Effect.Effect<number, never, any> =>
+  executeCommandInContext(normalized, reporter, options.logPath, {
+    configPath: options.configPath,
+    stdin: options.stdin,
   })
 
 /**
@@ -120,39 +176,28 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
     }
 
     const normalized = route.argv
-    const errorsRef = yield* Ref.make<ReadonlyArray<CliError.NonShowHelpErrors>>([])
-    const configPath = route.configPath ?? extractConfigPath(normalized) ?? defaultConfig
-    const base = buildAppLayer(configPath)
-    const provided = options.overrides
-      ? Layer.provide(
-          base,
-          Layer.mergeAll(
-            options.overrides.redisDriver ?? Layer.empty,
-            options.overrides.rabbitMqDriver ?? Layer.empty,
-            options.overrides.updateChecker ?? Layer.empty
-          )
-        )
-      : base
-
-    const layer = Layer.mergeAll(
-      provided,
-      reporterLayer(reporter),
-      CliOutput.layer(CliOutput.defaultFormatter({ colors: false })),
-      presenterLayer(reporter, errorsRef),
-      stdinLayer(options.stdin),
-      BunServices.layer
-    )
-
-    const ctx = makeContext(
-      resolveGlobalFlags({ human: mode.human, pretty: mode.pretty, readonly: mode.readOnly }),
+    const argvConfig = route.configPath ?? extractConfigPath(normalized)
+    const configPath = argvConfig ?? options.configPath ?? defaultConfig
+    const effectiveArgv =
+      argvConfig === undefined && options.configPath !== undefined
+        ? ["--config", options.configPath, ...normalized]
+        : normalized
+    const base = buildAppLayer(configPath, undefined, options.overrides)
+    const run = executeCommandInContext(effectiveArgv, reporter, logPath, {
+      configPath,
+      stdin: options.stdin,
+    })
+    const outerCtx = makeContext(
+      resolveGlobalFlags({
+        config: configPath,
+        human: mode.human,
+        pretty: mode.pretty,
+        readonly: mode.readOnly,
+      }),
       reporter,
       logPath
     )
-
-    const program = Command.runWith(root as any, { version: APP_VERSION })(normalized)
-    const run = Effect.provide(program, layer) as Effect.Effect<number, never, never>
-    return yield* run.pipe(
-      Effect.as(0),
-      Effect.catchCause(cause => exitForCause(cause, ctx, logPath))
+    return yield* (Effect.provide(run, Layer.mergeAll(base, BunServices.layer)) as Effect.Effect<number, never, never>).pipe(
+      Effect.catchCause(cause => exitForCause(cause, outerCtx, logPath))
     )
   })

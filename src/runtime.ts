@@ -20,13 +20,19 @@ import { defaultLogPath, makeErrorLog } from "@/log/error-log"
 import type { AppServices } from "@/app-context"
 import { Context, Effect, Layer, type Scope } from "effect"
 
-export const buildAppLayer = (configPath?: string, updateDeps?: UpdateCheckerDeps) => {
-  const updateLayer = updateDeps ? UpdateChecker.layer(updateDeps) : UpdateChecker.layerDefault
+export interface AppLayerOverrides {
+  readonly redisDriver?: Layer.Layer<RedisDriver>
+  readonly rabbitMqDriver?: Layer.Layer<RabbitMqDriver>
+  readonly updateChecker?: Layer.Layer<UpdateChecker>
+}
+
+export const buildAppLayer = (configPath?: string, updateDeps?: UpdateCheckerDeps, overrides: AppLayerOverrides = {}) => {
+  const updateLayer = overrides.updateChecker ?? (updateDeps ? UpdateChecker.layer(updateDeps) : UpdateChecker.layerDefault)
   const base = Layer.mergeAll(
     ConfigStore.layer(configPath),
     DatabaseDriver.layer,
-    RedisDriver.layer,
-    RabbitMqDriver.layer,
+    overrides.redisDriver ?? RedisDriver.layer,
+    overrides.rabbitMqDriver ?? RabbitMqDriver.layer,
     updateLayer
   )
   return Layer.mergeAll(

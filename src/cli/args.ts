@@ -180,8 +180,11 @@ export const parseSetEntries = (
   pairs: ReadonlyArray<{ key: string; value: string }>
 ): ArgResult<Array<KeyValue>> => {
   const byColumn = new Map(columns.map(column => [column.name, column]))
+  const seen = new Set<string>()
   const updates: Array<KeyValue> = []
   for (const pair of pairs) {
+    if (seen.has(pair.key)) return usage(`duplicate --set column "${pair.key}"`)
+    seen.add(pair.key)
     const column = byColumn.get(pair.key)
     if (!column) return usage(`--set column "${pair.key}" is not a column of the table`)
     if (primaryKey.includes(pair.key)) return usage(`--set cannot change primary-key column "${pair.key}"`)

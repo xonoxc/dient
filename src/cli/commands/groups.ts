@@ -14,6 +14,9 @@ import { tablesGroup } from "./tables"
 import { queryCommand } from "./query"
 import { rowsGroup } from "./rows"
 import { schemaGroup } from "./schema"
+import { redisGroup } from "./redis"
+import { rabbitGroup } from "./rabbit"
+import { batchGroup } from "./batch"
 
 export {
   projectsGroup,
@@ -27,9 +30,9 @@ export {
   queryCommand,
   rowsGroup,
   schemaGroup,
+  redisGroup,
+  rabbitGroup,
+  batchGroup,
 }
 export const exportGroup = Command.make("export").pipe(Command.withDescription("Export a table"))
 export const importGroup = Command.make("import").pipe(Command.withDescription("Import a CSV file"))
-export const redisGroup = Command.make("redis").pipe(Command.withDescription("Inspect and edit Redis keys"))
-export const rabbitGroup = Command.make("rabbit").pipe(Command.withDescription("Inspect and manage RabbitMQ"))
-export const batchGroup = Command.make("batch").pipe(Command.withDescription("Run a batch of commands"))

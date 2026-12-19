@@ -41,7 +41,7 @@ export const run = (
         return yield* readText(file)
       })
       const parsed = parseCsv(text)
-      if (parsed === null) {
+      if (parsed === null || parsed.rows.length === 0) {
         return yield* Effect.fail(new CliFailure({ code: "empty", message: "no data rows" }))
       }
       const unknown = parsed.columns.filter(column => !info.columns.some(columnInfo => columnInfo.name === column))

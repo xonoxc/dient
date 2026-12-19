@@ -50,5 +50,14 @@ export class CliFailure extends Data.TaggedError("CliFailure")<{
   readonly cause?: unknown
 }> {}
 
+/**
+ * Internal control-flow failure: the command has already emitted its output
+ * (batch prints one envelope per line) and only needs to set the process exit
+ * code without another envelope.
+ */
+export class SilentExit extends Data.TaggedError("SilentExit")<{
+  readonly code: number
+}> {}
+
 export const failure = (code: CliErrorCode, message: string, hint?: string, cause?: unknown): CliFailure =>
   new CliFailure({ code, message, hint, cause })

@@ -64,11 +64,17 @@ export const connectionsGroup = Command.make("connections").pipe(
     leaf(
       "add",
       {
-        uri: Argument.String("uri"),
+        uri: Flag.String("uri").pipe(Flag.withDescription("Connection URI")),
         name: Flag.optional(Flag.String("name").pipe(Flag.withDescription("Database name"))),
         project: Flag.optional(Flag.String("project").pipe(Flag.withDescription("Project id or name"))),
       },
-      (ctx, config) => ops.add(ctx, config.uri, config.name, config.project)
+      (ctx, config) =>
+        ops.add(
+          ctx,
+          config.uri,
+          Option.isSome(config.name) ? config.name.value : undefined,
+          Option.isSome(config.project) ? config.project.value : undefined
+        )
     ),
     leaf(
       "update",

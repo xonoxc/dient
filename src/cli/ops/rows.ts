@@ -24,6 +24,7 @@ import type { ColumnMeta } from "../args"
 import type { TableInfo } from "@/inspector/types"
 import { CliFailure } from "../errors"
 import type { CliContext } from "../context"
+import { CliInput, type CliInputService } from "../input"
 import { withSqlTarget, type SqlSession } from "./sql"
 
 const failArg = (result: ArgResult<never>): Effect.Effect<never, CliFailure> =>
@@ -74,12 +75,57 @@ const parseKeys = (
     return { key: parsed.value.key, params: parsed.value.params }
   })
 
-const readValuesFile = (path: string): Effect.Effect<string, CliFailure> =>
-  Effect.try({
-    try: () => readFileSync(path, "utf8"),
-    catch: (error: unknown) =>
-      new CliFailure({ code: "io", message: `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}` }),
+const readValuesFile = (path: string): Effect.Effect<string, CliFailure, CliInputService> =>
+  Effect.gen(function* () {
+    if (path === "-") return yield* (yield* CliInput).readStdin
+    return yield* Effect.try({
+      try: () => readFileSync(path, "utf8"),
+      catch: (error: unknown) =>
+        new CliFailure({ code: "io", message: `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}` }),
+    })
   })
+
+type ValueSource =
+  | { readonly kind: "set"; readonly pairs: ReadonlyArray<string> }
+  | { readonly kind: "values"; readonly text: string }
+
+const loadValueSource = (
+  setPairs: ReadonlyArray<string>,
+  valuesJson: string | undefined,
+  valuesFilePath: string | undefined
+): Effect.Effect<ValueSource, CliFailure, CliInputService> =>
+  Effect.gen(function* () {
+    if (valuesJson !== undefined && valuesFilePath !== undefined) {
+      return yield* Effect.fail(
+        new CliFailure({ code: "usage", message: "pass either --values or --values-file, not both" })
+      )
+    }
+    if (setPairs.length > 0 && (valuesJson !== undefined || valuesFilePath !== undefined)) {
+      return yield* Effect.fail(
+        new CliFailure({ code: "usage", message: "pass either --set, --values, or --values-file, not both" })
+      )
+    }
+    if (valuesFilePath !== undefined) {
+      return { kind: "values", text: yield* readValuesFile(valuesFilePath) }
+    }
+    if (valuesJson !== undefined) return { kind: "values", text: valuesJson }
+    return { kind: "set", pairs: setPairs }
+  })
+
+const parseUpdateList = (
+  info: TableInfo,
+  primaryKey: ReadonlyArray<string>,
+  source: ValueSource
+): ArgResult<ReadonlyArray<{ readonly column: string; readonly value: unknown }>> => {
+  if (source.kind === "values") {
+    const parsed = parseJsonObject(source.text, "--values")
+    if (!parsed.ok) return parsed
+    return parseValueUpdates(info.columns, primaryKey, parsed.value, { allowPrimaryKey: false })
+  }
+  const setParsed = parseSetPairs(source.pairs)
+  if (!setParsed.ok) return setParsed
+  return parseSetEntries(info.columns, primaryKey, setParsed.value)
+}
 
 const normalizeRows = (value: unknown): ArgResult<Array<Record<string, unknown>>> => {
   const rows = Array.isArray(value) ? value : [value]
@@ -180,7 +226,8 @@ export const update = (
   table: string,
   keys: ReadonlyArray<string>,
   setPairs: ReadonlyArray<string>,
-  valuesJson: string | undefined
+  valuesJson: string | undefined,
+  valuesFilePath?: string
 ) =>
   withSqlTarget(ref, "rows update", session =>
     Effect.gen(function* () {
@@ -190,20 +237,10 @@ export const update = (
         return yield* Effect.fail(new CliFailure({ code: "no_primary_key", message: `table '${table}' has no primary key` }))
       }
       const parsedKeys = yield* parseKeys(info, keys)
-      let updates: ReadonlyArray<{ column: string; value: unknown }>
-      if (valuesJson !== undefined) {
-        const parsed = parseJsonObject(valuesJson, "--values")
-        if (!parsed.ok) return yield* Effect.fail(parsed.failure)
-        const valueUpdates = parseValueUpdates(info.columns, keyColumns(info), parsed.value, { allowPrimaryKey: false })
-        if (!valueUpdates.ok) return yield* Effect.fail(valueUpdates.failure)
-        updates = valueUpdates.value
-      } else {
-        const setParsed = parseSetPairs(setPairs)
-        if (!setParsed.ok) return yield* Effect.fail(setParsed.failure)
-        const parsed = parseSetEntries(info.columns, keyColumns(info), setParsed.value)
-        if (!parsed.ok) return yield* Effect.fail(parsed.failure)
-        updates = parsed.value
-      }
+      const source = yield* loadValueSource(setPairs, valuesJson, valuesFilePath)
+      const parsedUpdates = parseUpdateList(info, keyColumns(info), source)
+      if (!parsedUpdates.ok) return yield* Effect.fail(parsedUpdates.failure)
+      const updates = parsedUpdates.value
       if (updates.length === 0) {
         return yield* Effect.fail(new CliFailure({ code: "no_changes", message: "no columns to update" }))
       }
@@ -262,7 +299,8 @@ export const duplicate = (
   table: string,
   keys: ReadonlyArray<string>,
   setPairs: ReadonlyArray<string>,
-  valuesJson: string | undefined
+  valuesJson: string | undefined,
+  valuesFilePath?: string
 ) =>
   withSqlTarget(ref, "rows duplicate", session =>
     Effect.gen(function* () {
@@ -274,27 +312,16 @@ export const duplicate = (
       const parsedKeys = yield* parseKeys(info, keys)
       const built = buildSelectByKey(session.target.database.engine, table, keyColumns(info), parsedKeys.params)
       if (!built.ok) return yield* Effect.fail(new CliFailure({ code: "usage", message: built.error }))
-      const source = yield* session.execute(built.value.sql, built.value.params)
-      if (source.rows.length === 0) {
+      const existing = yield* session.execute(built.value.sql, built.value.params)
+      if (existing.rows.length === 0) {
         return yield* Effect.fail(new CliFailure({ code: "not_found", message: `row not found in '${table}'` }))
       }
-      const original = source.rows[0] as Record<string, unknown>
+      const original = existing.rows[0] as Record<string, unknown>
       const draft: Record<string, unknown> = insertDraft(info.columns, keyColumns(info), original)
-      let updates: ReadonlyArray<{ column: string; value: unknown }>
-      if (valuesJson !== undefined) {
-        const parsed = parseJsonObject(valuesJson, "--values")
-        if (!parsed.ok) return yield* Effect.fail(parsed.failure)
-        const valueUpdates = parseValueUpdates(info.columns, keyColumns(info), parsed.value, { allowPrimaryKey: false })
-        if (!valueUpdates.ok) return yield* Effect.fail(valueUpdates.failure)
-        updates = valueUpdates.value
-      } else {
-        const setParsed = parseSetPairs(setPairs)
-        if (!setParsed.ok) return yield* Effect.fail(setParsed.failure)
-        const parsed = parseSetEntries(info.columns, keyColumns(info), setParsed.value)
-        if (!parsed.ok) return yield* Effect.fail(parsed.failure)
-        updates = parsed.value
-      }
-      for (const update of updates) draft[update.column] = update.value
+      const updateSource = yield* loadValueSource(setPairs, valuesJson, valuesFilePath)
+      const parsedUpdates = parseUpdateList(info, keyColumns(info), updateSource)
+      if (!parsedUpdates.ok) return yield* Effect.fail(parsedUpdates.failure)
+      for (const update of parsedUpdates.value) draft[update.column] = update.value
       const entries = Object.entries(draft).filter(([, value]) => value !== undefined)
       if (entries.length === 0) {
         return yield* Effect.fail(new CliFailure({ code: "usage", message: "nothing to insert" }))
