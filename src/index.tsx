@@ -17,6 +17,7 @@ if (routed.mode === "command") {
 const { helpText, parseCli } = await import("@/cli")
 const { APP_VERSION } = await import("@/version")
 const { createCliRenderer } = await import("@opentui/core")
+const { enableEnhancedKeyboard } = await import("@/terminal-keyboard")
 const { createRoot } = await import("@opentui/react")
 const { default: App } = await import("@/app")
 const { Theme } = await import("@/theme")
@@ -41,6 +42,7 @@ if (cli.options.version) {
 }
 
 const renderer = await createCliRenderer()
+enableEnhancedKeyboard(renderer)
 
 const theme = await Effect.runPromise(
   Effect.gen(function* () {

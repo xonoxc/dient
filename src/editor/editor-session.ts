@@ -8,10 +8,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Result } from "effect"
 import { describeError } from "@/errors/describe"
+import { enableEnhancedKeyboard } from "@/terminal-keyboard"
 
 export interface EditorRenderer {
   readonly suspend: () => void
   readonly resume: () => void
+  /** Re-arm terminal keyboard reporting after resuming (progressive). */
+  readonly enableKittyKeyboard?: (flags?: number) => void
 }
 
 export interface EditorCallbacks {
@@ -123,10 +126,16 @@ export const runEditorSession = (options: EditorSessionOptions): void => {
 
   callbacks.notice(`editing ${label} in ${bin}`)
   renderer.suspend()
+  /* Suspending resets the terminal keyboard mode; re-enable it on resume so
+     Esc/Ctrl+Enter keep arriving in the enhanced form after $EDITOR exits. */
+  const resumeRenderer = (): void => {
+    renderer.resume()
+    enableEnhancedKeyboard(renderer)
+  }
 
   const spawned = Result.try(() => spawn(bin, args, { stdio: "inherit", env: process.env }))
   if (Result.isFailure(spawned)) {
-    renderer.resume()
+    resumeRenderer()
     abandon(`could not start "${command}": ${describeError(spawned.failure)}`)
     return
   }
@@ -139,7 +148,7 @@ export const runEditorSession = (options: EditorSessionOptions): void => {
 
     handled = true
     closeWatcher()
-    renderer.resume()
+    resumeRenderer()
     abandon(`could not start "${command}": ${err.message}`)
   })
 
@@ -148,7 +157,7 @@ export const runEditorSession = (options: EditorSessionOptions): void => {
 
     handled = true
     closeWatcher()
-    renderer.resume()
+    resumeRenderer()
     if (code !== 0) {
       abandon(`editor exited with code ${code} — no changes taken back`)
       return

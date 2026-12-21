@@ -363,10 +363,14 @@ export function ExplorerScreen() {
     const key = e.name
 
     if (consoleOpenRef.current) {
-      /* Ctrl+Enter runs; some terminals deliver it as Ctrl+J/linefeed. */
+      /* Ctrl+Enter runs on terminals that report modifiers. Legacy terminals
+         collapse it into plain Enter, so Ctrl+J (linefeed) and Alt+Enter are
+         the same chord there and remain universally available. */
+      const enter = key === "return" || key === "enter" || key === "\r" || key === "kpenter"
       if (
-        e.ctrl === true &&
-        (key === "return" || key === "enter" || key === "\r" || key === "j" || key === "linefeed")
+        (enter && (e.ctrl === true || e.meta === true)) ||
+        key === "linefeed" ||
+        (e.ctrl === true && (key === "j" || key === "J"))
       ) {
         runConsole()
         return true
@@ -2596,7 +2600,7 @@ function SqlConsole({
         ))}
         <box height={1} />
         <text fg={c.textMuted}>Ctrl+E editor · Ctrl+P/N history</text>
-        <text fg={c.textMuted}>Ctrl+V paste · Esc close</text>
+        <text fg={c.textMuted}>Ctrl+V paste · Ctrl+J run · Esc close</text>
       </ModalSurface>
     </box>
   )

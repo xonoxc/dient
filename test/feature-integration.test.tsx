@@ -324,6 +324,38 @@ describe("explorer feature integration", () => {
     }
   })
 
+  test("legacy terminals run with Ctrl+J/Alt+Enter and close with Esc", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />, {
+      kittyKeyboard: false,
+    })
+    try {
+      await openUsers(setup)
+      await pressKeys(setup, ["2"])
+      await pressKeys(setup, ["SHIFT+q"])
+      await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      await pressKeys(setup, [..."select 'ctrl_j' as v"])
+      await pressKeys(setup, ["CTRL+j"])
+      await setup.waitForFrame(f => f.includes("ctrl_j") && f.includes("query returned 1 row"))
+
+      await pressKeys(setup, ["SHIFT+q"])
+      await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      await pressKeys(setup, [..."select 'alt_enter' as v"])
+      await pressKeys(setup, ["ALT+RETURN"])
+      await setup.waitForFrame(f => f.includes("alt_enter") && f.includes("query returned 1 row"))
+
+      await pressKeys(setup, ["SHIFT+q"])
+      await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      await pressKeys(setup, ["ESCAPE"])
+      /* A raw legacy ESC settles only after OpenTUI's 20ms sequence timeout. */
+      await Bun.sleep(60)
+      await setup.waitForFrame(f => !f.includes("Ctrl+Enter run"))
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
   test("page filter accepts bracketed paste", async () => {
     const services = await resolveTestServices(freshConfigFile())
     await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
