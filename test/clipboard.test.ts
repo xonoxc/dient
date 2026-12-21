@@ -9,7 +9,7 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createHostClipboard } from "@opentui/core"
-import { writeSystemClipboard } from "@/ui/clipboard"
+import { lastClipboardText, writeSystemClipboard } from "@/ui/clipboard"
 
 /** Run one composed Effect; the single promise jump each test is allowed. */
 const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> => Effect.runPromise(effect)
@@ -51,6 +51,12 @@ describe("writeSystemClipboard", () => {
     )
     expect(result.terminal).toBe(false)
     expect(result).toHaveProperty("host")
+  })
+
+  test("a copy is remembered for in-process p / Ctrl+V fallback", async () => {
+    const text = "yanked value\nsecond line"
+    await run(writeSystemClipboard(text, { copyToClipboardOSC52: () => true }))
+    expect(lastClipboardText()).toBe(text)
   })
 
   /* Writes the test string to the developer's clipboard; unavoidable when the

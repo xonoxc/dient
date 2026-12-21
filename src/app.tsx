@@ -5,9 +5,10 @@
  * overlay. Global keys that belong to the shell (`:` opens a command, `?`
  * opens help) live here; screen-specific keys live in the screens.
  */
-import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
+import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/react"
+import { decodePasteBytes } from "@opentui/core"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { useTheme } from "@/theme-context"
 import {
   THEME_PALETTE_TIMEOUT_MS,
@@ -55,6 +56,7 @@ import { UpdateProvider } from "@/update/update-provider"
 import { APP_VERSION } from "@/version"
 import { normalModeKey, resolveTypedChar } from "@/ui/text-entry"
 import { windowTail } from "@/ui/text-window"
+import { lastClipboardText, readSystemClipboard } from "@/ui/clipboard"
 
 /**
  * How often a multiplexer session re-probes the terminal palette. tmux keeps a
@@ -293,6 +295,46 @@ function Shell({ onTheme }: { readonly onTheme: (mode: "auto" | ThemeMode) => vo
   }
   const matchedCommand = (text: string): AppCommand => allCommands.find(command => command.match(text)) ?? fallback
 
+  /* The command line is a single-line text field: pasted text stays on one
+     line and is appended at the cursor-end like typing it. */
+  const pasteToCommandLine = (text: string): void => {
+    const clean = text
+      .replace(/\0/g, "")
+      .replace(/[\r\n]+/g, "")
+      .trim()
+    if (clean !== "") commandLine.replaceText(commandLine.text + clean)
+  }
+  const pasteSystemClipboardToCommandLine = (): void => {
+    Effect.runFork(
+      readSystemClipboard.pipe(
+        Effect.tap(text =>
+          Effect.sync(() => {
+            if (!commandLine.open) return
+            if (Option.isSome(text)) pasteToCommandLine(text.value)
+            else {
+              const remembered = lastClipboardText()
+              if (remembered !== null) pasteToCommandLine(remembered)
+              else toasts.push("info", "clipboard is empty or unavailable")
+            }
+          })
+        ),
+        Effect.catch(() =>
+          Effect.sync(() => {
+            if (!commandLine.open) return
+            const remembered = lastClipboardText()
+            if (remembered !== null) pasteToCommandLine(remembered)
+            else toasts.push("warning", "could not read system clipboard")
+          })
+        )
+      )
+    )
+  }
+  usePaste(event => {
+    if (!commandLine.open) return
+    event.preventDefault()
+    pasteToCommandLine(decodePasteBytes(event.bytes))
+  })
+
   /* The command line is owned by the shell, so its key handling lives here on
      an always-mounted hook. A per-line component could only register after `:`
      mounts it, silently dropping the rest of the typed chord. */
@@ -339,6 +381,10 @@ function Shell({ onTheme }: { readonly onTheme: (mode: "auto" | ThemeMode) => vo
         matched.run(text)
         if (matched.id === "unknown") toasts.push("error", `unknown command: ${text}`)
         commandLine.closeLine()
+        return
+      }
+      if (e.ctrl === true && (key === "v" || key === "V")) {
+        pasteSystemClipboardToCommandLine()
         return
       }
       if (key === "backspace") {

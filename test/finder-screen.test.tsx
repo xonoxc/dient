@@ -8,7 +8,7 @@ import { Effect } from "effect"
 import { Database as SqliteDatabase } from "bun:sqlite"
 import App from "@/app"
 import { makeTheme } from "@/theme"
-import { pressKeys, renderApp } from "@test/support/render-ui"
+import { pasteText, pressKeys, renderApp } from "@test/support/render-ui"
 import { freshConfigFile, resolveTestServices, seedProject } from "@test/support/services-fixture"
 
 /** A data file with two tables so the finder sees multiple table hits. */
@@ -69,6 +69,33 @@ describe("finder", () => {
       expect(landed).toContain("USERS")
       expect(landed).toContain("EMAIL")
       expect(landed).not.toContain("matches")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("bracketed paste filters the finder", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: twoTableDataFile(),
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await pressKeys(setup, ["RETURN"])
+      await setup.waitForFrame(f => f.includes("▾ demo") && f.includes("○ main"))
+      await pressKeys(setup, ["j", "RETURN"])
+      await setup.waitForFrame(f => f.includes("ITEM"))
+
+      await pressKeys(setup, [" "])
+      await setup.waitForFrame(f => f.includes("matches"))
+      await pasteText(setup, "users")
+      await setup.waitForFrame(f => f.includes("1 match") && f.includes("users"))
+
+      await pressKeys(setup, ["RETURN"])
+      await setup.waitForFrame(f => f.includes("alice") && f.includes("USERS"))
     } finally {
       setup.renderer.destroy()
     }

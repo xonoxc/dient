@@ -23,15 +23,17 @@ the table, and the keyboard never leaves them.
 - **Fuzzy finder** — `Space` searches every project, database and table at once;
   jumping to a database expands and connects it in a single keystroke.
 - **In-place inspection** — `Enter` previews the row under the cursor; `e`
-  expands a truncated cell without leaving the table.
+  expands a truncated cell without leaving the table. `y` copies the active
+  value (and `Y` the whole previewed row).
 - **`$EDITOR` round-trip** — `i` writes the current row to a temp file as
   `column: value` pairs and reads the edits back on save.
 - **Linewise yank** — `V` then `j`/`k` then `y` copies whole rows to the system
   clipboard, one block per row, comments stripped.
 - **Pager, filter, search** — `Ctrl+f`/`Ctrl+b` page rows at a time, `/`
   filters the page, `n`/`N` walk the matches, and `]`/`[` sort by column.
-- **SQL console** — `Q` opens a multi-line buffer; `Ctrl+Enter` runs it and
-  reuses the grid for the result. History is kept per connection.
+- **SQL console** — `Q` opens a multi-line buffer; `Ctrl+V` (or `p` when the
+  buffer is empty) pastes, `Ctrl+Enter` runs it and reuses the grid for the
+  result. History is kept per connection.
 - **Insert and duplicate** — `o` adds a row, `O` duplicates the current one,
   both through the same `$EDITOR` `column: value` form as edits.
 - **Export and import** — `:export csv|tsv|json|insert` writes the current rows;
@@ -210,11 +212,11 @@ The rule is the same on every screen with more than one pane.
 | `o` / `O` | Insert a new row / duplicate the current row |
 | `r` | Reload the current table or Redis value |
 | `q` | Quit (normal mode) |
-| `Q` | Open the SQL console (`Ctrl+Enter` run, `Esc` close) |
-| `e` | View the full cell value |
-| `D` | Show the table schema as a column grid, then key/index/foreign-key sections and the DDL |
+| `Q` | Open the SQL console (`Ctrl+V` paste, `p` on empty; `Ctrl+Enter` run, `Esc` close) |
+| `e` | View the full cell value (`y` copies it) |
+| `D` | Show the table schema as a column grid, then key/index/foreign-key sections and the DDL (`y` copies it) |
 | `V` | Start a row selection |
-| `y` | Copy the selection to the clipboard |
+| `y` | Copy the selection; in the row preview `y` copies the active field and `Y` the whole row; in viewers `y` copies the value/text |
 | `/` | Filter the current page |
 | `n` / `N` | Next / previous match |
 | `]` / `[` | Sort the next / previous column (asc → desc → off) |

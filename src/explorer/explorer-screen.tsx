@@ -3,8 +3,8 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Effect, Result, Option } from "effect"
 import { parseJson } from "@/effect/json"
-import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
-import type { ScrollBoxRenderable } from "@opentui/core"
+import { useKeyboard, usePaste, useRenderer, useTerminalDimensions } from "@opentui/react"
+import { decodePasteBytes, type ScrollBoxRenderable } from "@opentui/core"
 import { useTheme } from "@/theme-context"
 import {
   useRouter,
@@ -45,7 +45,11 @@ import {
   newlineConsole,
   type ConsoleState,
 } from "@/query/console"
-import { writeSystemClipboard } from "@/ui/clipboard"
+import {
+  lastClipboardText,
+  readSystemClipboardRaw,
+  writeSystemClipboard,
+} from "@/ui/clipboard"
 import { ModalSurface } from "@/ui/modal-surface"
 import { formatCell } from "@/table/use-table"
 import { useCommand } from "@/app-context"
@@ -279,6 +283,78 @@ export function ExplorerScreen() {
      render state. */
   const textInput = useTextInput()
 
+  /* Paste routes to whichever text surface is open. Console keeps newlines;
+     finder/search/command fields collapse them to one line. Bracketed paste
+     events and Ctrl+V share the same insertion path. */
+  const clipboardCacheRef = useRef<string | null>(null)
+  const activeTextSurface = (): "console" | "finder" | "search" | null =>
+    consoleOpenRef.current ? "console" : finderOpenRef.current ? "finder" : searchOpenRef.current ? "search" : null
+  const pasteIntoSurface = (surface: "console" | "finder" | "search", text: string): void => {
+    if (surface === "console") {
+      if (!consoleOpenRef.current) return
+      applyConsole(insertConsoleText(consoleStateRef.current, text.replace(/\0/g, "")))
+      return
+    }
+    const clean = text
+      .replace(/\0/g, "")
+      .replace(/[\r\n]+/g, "")
+      .trim()
+    if (clean === "") return
+    if (surface === "finder") {
+      if (!finderOpenRef.current) return
+      finderQueryRef.current += clean
+      setFinderQuery(finderQueryRef.current)
+      setFinderCursor(0)
+      return
+    }
+    if (!searchOpenRef.current) return
+    searchBuffer.current += clean
+    explorer.setSearch(searchBuffer.current)
+    bumpSearch(v => v + 1)
+  }
+  const pasteClipboardInto = (surface: "console" | "finder" | "search", announce: boolean): void => {
+    Effect.runFork(
+      readSystemClipboardRaw.pipe(
+        Effect.tap(text =>
+          Effect.sync(() => {
+            if (Option.isSome(text)) {
+              clipboardCacheRef.current = text.value
+              pasteIntoSurface(surface, text.value)
+              return
+            }
+            /* An empty/unavailable system clipboard falls back to the last
+               yank register, which also keeps Ctrl+V usable over SSH/headless. */
+            const remembered = lastClipboardText()
+            if (remembered !== null) pasteIntoSurface(surface, remembered)
+            else if (announce) toasts.push("info", "clipboard is empty or unavailable")
+          })
+        ),
+        Effect.catch(() =>
+          Effect.sync(() => {
+            const remembered = lastClipboardText()
+            if (remembered !== null) pasteIntoSurface(surface, remembered)
+            else if (announce) toasts.push("warning", "could not read system clipboard")
+          })
+        )
+      )
+    )
+  }
+  const refreshClipboardCache = (): void => {
+    Effect.runFork(
+      readSystemClipboardRaw.pipe(
+        Effect.tap(text => Effect.sync(() => void (clipboardCacheRef.current = Option.getOrNull(text)))),
+        Effect.catch(() => Effect.void)
+      )
+    )
+  }
+  usePaste(event => {
+    if (dialog.dialog || router.helpOpen || commandLine.open) return
+    const surface = activeTextSurface()
+    if (surface === null) return
+    event.preventDefault()
+    pasteIntoSurface(surface, decodePasteBytes(event.bytes))
+  })
+
   /* INSERT mode: the finder and `/` search each own the keyboard while open.
      The app dispatcher routes every key to the registered owner and never
      reaches a NORMAL binding, so a query can contain `:` `?` `/` `j` `k` —
@@ -301,6 +377,10 @@ export function ExplorerScreen() {
       }
       if (e.ctrl === true && (key === "e" || key === "E")) {
         editConsoleInEditor()
+        return true
+      }
+      if (e.ctrl === true && (key === "v" || key === "V")) {
+        pasteClipboardInto("console", true)
         return true
       }
       if (e.ctrl === true && (key === "p" || key === "up")) {
@@ -352,7 +432,20 @@ export function ExplorerScreen() {
         return true
       }
       const typed = resolveTypedChar(e)
-      if (typed !== null) applyConsole(insertConsoleText(consoleStateRef.current, typed))
+      if (typed !== null) {
+        /* On an empty console `p` is the Vim paste key: pull from the last
+           yank/system clipboard. Once there is SQL to edit, `p` is ordinary
+           text so typing "pragma…" still works. */
+        if (typed === "p" && consoleText(consoleStateRef.current) === "") {
+          const remembered = lastClipboardText() ?? clipboardCacheRef.current
+          if (remembered !== null && remembered !== "") {
+            applyConsole(insertConsoleText(consoleStateRef.current, remembered))
+            return true
+          }
+          refreshClipboardCache()
+        }
+        applyConsole(insertConsoleText(consoleStateRef.current, typed))
+      }
       return true
     }
 
@@ -367,6 +460,10 @@ export function ExplorerScreen() {
       }
       if (key === "backspace") {
         finderBackspace()
+        return true
+      }
+      if (e.ctrl === true && (key === "v" || key === "V")) {
+        pasteClipboardInto("finder", true)
         return true
       }
       if (key === "down" || (e.ctrl === true && key === "n")) {
@@ -393,6 +490,10 @@ export function ExplorerScreen() {
       }
       if (key === "backspace") {
         searchBackspace()
+        return true
+      }
+      if (e.ctrl === true && (key === "v" || key === "V")) {
+        pasteClipboardInto("search", true)
         return true
       }
       const char = resolveTypedChar(e)
@@ -430,6 +531,8 @@ export function ExplorerScreen() {
     applyConsole(EMPTY_CONSOLE)
     consoleHistory.current = []
     consoleHistoryIndex.current = -1
+    clipboardCacheRef.current = null
+    refreshClipboardCache()
     claimText(cause)
     const connectionId = active.connection.id
     Effect.runFork(
@@ -1261,6 +1364,83 @@ export function ExplorerScreen() {
     )
   }
 
+  /* Shared clipboard write for single values, whole rows, and viewer text.
+     The toast names the thing copied so a yank from an overlay is visible
+     even though the table behind it stays open. */
+  const copyText = (text: string, message: string) => {
+    Effect.runFork(
+      Effect.gen(function* () {
+        const result = yield* writeSystemClipboard(text, renderer)
+        if (result.ok) toasts.push("info", message)
+        else toasts.push("error", "could not write to the clipboard")
+      })
+    )
+  }
+
+  /* `y` in the row preview (and cell viewer) copies the active field's full
+     value, not the display-truncated cell. NULL copies as an empty string. */
+  const copyActiveCell = () => {
+    if (!viewerRow || !viewerColumn) {
+      toasts.push("info", "no field to copy")
+      return
+    }
+    const value = viewerRow[viewerColumn]
+    const text = value === null || value === undefined ? "" : formatCell(value)
+    copyText(text, `copied ${viewerColumn} to the clipboard`)
+  }
+
+  /* `Y` in the row preview copies the whole row as the same padded Markdown
+     table `y` uses for visual selections on the grid. */
+  const copyPreviewRow = () => {
+    if (!previewRow) {
+      toasts.push("info", "no row to copy")
+      return
+    }
+    const columns =
+      tableInfo?.columns ??
+      explorer.table.columns.map(column => ({ name: column.name, type: column.type ?? "text", nullable: true }))
+    const yank = yankRows(columns, [previewRow], 0, Option.none())
+    if (!yank) {
+      toasts.push("info", "no row to copy")
+      return
+    }
+    copyText(yank.text, `copied row ${vim.cursor + 1} to the clipboard`)
+  }
+
+  /* `y` in the schema/text viewer copies the document (DDL for a schema,
+     or the command/log/history text) in full. */
+  const copyTextViewer = () => {
+    if (!textViewer) return
+    if (textViewer.kind === "schema") {
+      if (!tableInfo) {
+        toasts.push("info", "no schema to copy")
+        return
+      }
+      const text = tableInfo.ddl ?? JSON.stringify(tableInfo, null, 2)
+      copyText(text, tableInfo.ddl ? "copied DDL to the clipboard" : "copied schema to the clipboard")
+      return
+    }
+    copyText(textViewer.text, "copied viewer text to the clipboard")
+  }
+
+  /* `y` in a Redis string/JSON or stream panel copies the whole value, not
+     just the wrapped rows currently on screen. */
+  const copyRedisCustomView = () => {
+    if (!explorer.redisPage) {
+      toasts.push("info", "no value to copy")
+      return
+    }
+    if (redisTextMode) {
+      copyText(explorer.redisPage.text ?? "", "copied Redis value to the clipboard")
+      return
+    }
+    if (redisStreamMode) {
+      copyText(JSON.stringify(explorer.redisPage.entries ?? [], null, 2), "copied stream entries to the clipboard")
+      return
+    }
+    toasts.push("info", "no value to copy")
+  }
+
   const deleteRedisKeyRow = () => {
     const row = explorer.table.sortedRows[vim.cursor]
     const key = row && typeof row.key === "string" ? row.key : null
@@ -1376,6 +1556,7 @@ export function ExplorerScreen() {
         "j/k scroll",
         "g/G ends",
         ...(redisTextMode ? ["i edit value"] : []),
+        "y copy",
         "r refresh",
         "T ttl",
         "Esc keys",
@@ -1638,6 +1819,10 @@ export function ExplorerScreen() {
        owns every key so `q` cannot quit and `D` cannot reopen the same panel
        underneath itself. */
     if (textViewer) {
+      if (key === "y") {
+        copyTextViewer()
+        return
+      }
       if (
         key === "\u001b" ||
         key === "Escape" ||
@@ -1744,6 +1929,10 @@ export function ExplorerScreen() {
        scroll its wrapped lines, and anything else either closes it or stops
        here, so a keystroke can never reach the table underneath. */
     if (viewerOpen) {
+      if (key === "y") {
+        copyActiveCell()
+        return
+      }
       if (
         key === "\u001b" ||
         key === "Escape" ||
@@ -1788,6 +1977,14 @@ export function ExplorerScreen() {
         /* Leave the preview up across the `$EDITOR` session: the panel reads
            the cursor row, so coming back shows the row as it now is. */
         editCurrentRow()
+        return
+      }
+      if (key === "y") {
+        copyActiveCell()
+        return
+      }
+      if (key === "Y") {
+        copyPreviewRow()
         return
       }
       /* The viewer opens over the preview and reads the same cursor row and
@@ -1854,6 +2051,10 @@ export function ExplorerScreen() {
     if (focus === "table" && redisCustomView) {
       if (key === "i") {
         editCurrentRow()
+        return
+      }
+      if (key === "y") {
+        copyRedisCustomView()
         return
       }
       if (e.ctrl === true && key === "f") {
@@ -2394,7 +2595,8 @@ function SqlConsole({
           </box>
         ))}
         <box height={1} />
-        <text fg={c.textMuted}>Ctrl+E editor · Ctrl+P/N history · Esc close</text>
+        <text fg={c.textMuted}>Ctrl+E editor · Ctrl+P/N history</text>
+        <text fg={c.textMuted}>Ctrl+V paste · Esc close</text>
       </ModalSurface>
     </box>
   )

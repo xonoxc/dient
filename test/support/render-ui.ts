@@ -147,6 +147,26 @@ export async function typeString(setup: TestRendererSetup, text: string): Promis
 }
 
 /**
+ * Paste text through the terminal's bracketed-paste protocol — what a real
+ * terminal sends on Ctrl+Shift+V or middle click. The parser turns the marker
+ * bytes into a paste event, which must be handled inside act() so the state it
+ * updates commits with the frame.
+ */
+export async function pasteText(setup: TestRendererSetup, text: string): Promise<void> {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    await act(async () => {
+      await setup.mockInput.pasteBracketedText(text)
+      setup.renderOnce()
+      setup.flush()
+    })
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  }
+  await setup.waitForVisualIdle()
+}
+
+/**
  * Drive frames explicitly until a predicate matches. Used when a renderer
  * pause (e.g. an external `$EDITOR` suspend/resume session) leaves the
  * scheduler idle: commits still paint, but only when the loop is driven, so

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import App from "@/app"
 import { makeTheme } from "@/theme"
-import { pressKeys, renderApp } from "@test/support/render-ui"
+import { pressKeys, renderApp, waitForFrameDriven } from "@test/support/render-ui"
 import { freshConfigFile, freshSqliteDataFile, resolveTestServices, seedProject } from "@test/support/services-fixture"
 
 /** Drill down to the seeded users table, then move focus to the table panel. */
@@ -293,6 +293,79 @@ describe("cell viewer", () => {
       await setup.waitForFrame(f => f.includes("row 1 of 2") && !f.includes("j/k scroll"))
       await pressKeys(setup, ["ESCAPE"])
       await setup.waitForFrame(f => !f.includes("row 1 of 2"))
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("y in the cell viewer copies the full value", async () => {
+    const full = "FULL-" + "A".repeat(100) + "-TAIL"
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: longValueFile(),
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    const copied: string[] = []
+    Object.defineProperty(setup.renderer, "copyToClipboardOSC52", {
+      value: (text: string) => {
+        copied.push(text)
+        return true
+      },
+      configurable: true,
+      writable: true,
+    })
+    try {
+      await openTable(setup, "bob")
+      await pressKeys(setup, ["l"])
+      await pressKeys(setup, ["e"])
+      const viewer = await setup.waitForFrame(f => f.includes("users.name") && f.includes("y copy"))
+      expect(viewer).toContain("FULL-AAAAAAAA")
+
+      await pressKeys(setup, ["y"])
+      await waitForFrameDriven(setup, f => f.includes("copied name to the clipboard"))
+      expect(copied).toEqual([full])
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("y in the row preview copies the full active field and Y copies the row", async () => {
+    const full = "FULL-" + "A".repeat(100) + "-TAIL"
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: longValueFile(),
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    const copied: string[] = []
+    Object.defineProperty(setup.renderer, "copyToClipboardOSC52", {
+      value: (text: string) => {
+        copied.push(text)
+        return true
+      },
+      configurable: true,
+      writable: true,
+    })
+    try {
+      await openTable(setup, "bob")
+      await pressKeys(setup, ["l", "RETURN"])
+      await setup.waitForFrame(f => f.includes("row 1 of 2"))
+
+      await pressKeys(setup, ["y"])
+      await waitForFrameDriven(setup, f => f.includes("copied name to the clipboard"))
+      expect(copied).toEqual([full])
+
+      await pressKeys(setup, ["SHIFT+y"])
+      await waitForFrameDriven(setup, f => f.includes("copied row 1 to the clipboard"))
+      expect(copied).toHaveLength(2)
+      expect(copied[1]).toContain("| name")
+      expect(copied[1]).toContain(full)
+      expect(setup.captureCharFrame()).toContain("row 1 of 2")
     } finally {
       setup.renderer.destroy()
     }

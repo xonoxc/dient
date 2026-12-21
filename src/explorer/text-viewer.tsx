@@ -55,7 +55,9 @@ export function TextViewer({ title, text, visibleRows, offset, width, closeHint 
           </box>
         ))}
         <box height={1} />
-        <text fg={c.textMuted}>{` j/k scroll · g/G ends · ${closeHint} `}</text>
+        <text fg={c.textMuted}>
+          {` j/k scroll · ${width < 60 ? "" : "g/G ends · "}y copy · ${closeHint} `}
+        </text>
       </ModalSurface>
     </box>
   )

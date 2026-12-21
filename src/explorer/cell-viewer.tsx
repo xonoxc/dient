@@ -107,7 +107,11 @@ export function CellViewer({
         ) : null}
         <box height={1} />
         <box height={1} flexDirection="row">
-          <text fg={c.textMuted}> j/k scroll · g/G ends · e/Esc close </text>
+          <text fg={c.textMuted}>
+            {width < 58
+              ? " j/k scroll · g/G · y copy · e/Esc close "
+              : " j/k scroll · g/G ends · y copy · e/Esc close "}
+          </text>
         </box>
       </ModalSurface>
     </box>

@@ -132,6 +132,38 @@ describe("explorer screen", () => {
     }
   })
 
+  test("y in the schema viewer copies the DDL", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    const copied: string[] = []
+    Object.defineProperty(setup.renderer, "copyToClipboardOSC52", {
+      value: (text: string) => {
+        copied.push(text)
+        return true
+      },
+      configurable: true,
+      writable: true,
+    })
+    try {
+      await expandToConnection(setup)
+      await pressKeys(setup, ["2"])
+      await pressKeys(setup, ["SHIFT+d"])
+      await setup.waitForFrame(f => f.includes("schema · users"))
+      await pressKeys(setup, ["y"])
+      await waitForFrameDriven(setup, f => /copied (DDL|schema) to the clipboard/.test(f))
+      expect(copied).toHaveLength(1)
+      expect(copied[0]).toContain("CREATE TABLE")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
   test(":schema opens only the schema viewer, never the row preview beneath it", async () => {
     const services = await resolveTestServices(freshConfigFile())
     await seedProject(services.store, {

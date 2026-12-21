@@ -11,7 +11,7 @@ import { Database as SqliteDatabase } from "bun:sqlite"
 import { Effect } from "effect"
 import App from "@/app"
 import { makeTheme } from "@/theme"
-import { pressKeys, renderApp, waitForFrameDriven } from "@test/support/render-ui"
+import { pasteText, pressKeys, renderApp, waitForFrameDriven } from "@test/support/render-ui"
 import { freshConfigFile, freshSqliteDataFile, resolveTestServices, seedProject } from "@test/support/services-fixture"
 import {
   parseTableViewState,
@@ -250,6 +250,93 @@ describe("explorer feature integration", () => {
       await pressKeys(setup, [..."select name from users where id = 2"])
       await pressKeys(setup, ["CTRL+RETURN"])
       await waitForFrameDriven(setup, f => f.includes("query returned 1 row") && f.includes("bob"))
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("SQL console pastes multi-line text verbatim through bracketed paste", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      await pressKeys(setup, ["2"])
+      await pressKeys(setup, ["SHIFT+q"])
+      await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+
+      await pasteText(setup, "select name\nfrom users where id = 2")
+      const pasted = await setup.waitForFrame(
+        f => f.includes("1 │ select name") && f.includes("2 │ from users where id = 2")
+      )
+      expect(pasted).toContain("2 │ from users where id = 2")
+
+      await pressKeys(setup, ["CTRL+RETURN"])
+      await waitForFrameDriven(setup, f => f.includes("query returned 1 row") && f.includes("bob"))
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("SQL console Ctrl+V and p paste the last yanked table", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      await pressKeys(setup, ["2"])
+      await pressKeys(setup, ["SHIFT+v"])
+      await setup.waitForFrame(f => f.includes("VISUAL"))
+      await pressKeys(setup, ["y"])
+      await waitForFrameDriven(setup, f =>
+        /copied 1 row to the clipboard|could not write to the clipboard/.test(f)
+      )
+
+      await pressKeys(setup, ["SHIFT+q"])
+      await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      await pressKeys(setup, ["CTRL+v"])
+      const pastedByCtrlV = await waitForFrameDriven(setup, f => f.includes("| id") && f.includes("| name"))
+      expect(pastedByCtrlV).toContain("alice@example.com")
+
+      await pressKeys(setup, ["ESCAPE"])
+      await setup.waitForFrame(f => !f.includes("Ctrl+Enter run"))
+      await pressKeys(setup, ["SHIFT+q"])
+      await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      await pressKeys(setup, ["p"])
+      const pastedByP = await setup.waitForFrame(f => f.includes("| id") && f.includes("| name"))
+      expect(pastedByP).toContain("alice@example.com")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("command line accepts bracketed paste", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await pressKeys(setup, [":"])
+      await pasteText(setup, "settings")
+      await pressKeys(setup, ["RETURN"])
+      await setup.waitForFrame(f => f.includes("SETTINGS"))
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("page filter accepts bracketed paste", async () => {
+    const services = await resolveTestServices(freshConfigFile())
+    await seedProject(services.store, { name: "demo", database: "main", engine: "sqlite", filename: freshSqliteDataFile() })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      await pressKeys(setup, ["2"])
+      await pressKeys(setup, ["/"])
+      await pasteText(setup, "bob")
+      await pressKeys(setup, ["RETURN"])
+      const frame = await setup.waitForFrame(f => f.includes("1 matches"))
+      expect(frame).toContain("bob")
+      expect(frame).not.toContain("alice@example.com")
     } finally {
       setup.renderer.destroy()
     }

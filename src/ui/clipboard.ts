@@ -12,9 +12,8 @@ export class ClipboardError extends Data.TaggedError("ClipboardError")<{
   readonly cause?: unknown
 }> {}
 
-/** Read plain text from the local system clipboard. Terminal paste events are
- * handled separately by OpenTUI; OSC 52 cannot provide portable clipboard reads. */
-export const readSystemClipboard: Effect.Effect<Option.Option<string>, ClipboardError> = Effect.gen(function* () {
+/** Read plain text from the local system clipboard, preserving newlines. */
+export const readSystemClipboardRaw: Effect.Effect<Option.Option<string>, ClipboardError> = Effect.gen(function* () {
   const clipboard = yield* Effect.try({
     try: () => createHostClipboard({ maxReadBytes: 256 * 1024, timeoutMs: 1000 }),
     catch: cause => new ClipboardError({ message: "could not open the clipboard", cause }),
@@ -26,13 +25,27 @@ export const readSystemClipboard: Effect.Effect<Option.Option<string>, Clipboard
   })
 
   if (text.status !== "read") return Option.none()
-  const singleLine = new TextDecoder()
-    .decode(text.representation.bytes)
-    .replace(/\0/g, "")
-    .replace(/[\r\n]+/g, "")
-    .trim()
-  return singleLine.length > 0 ? Option.some(singleLine) : Option.none()
+  const decoded = new TextDecoder().decode(text.representation.bytes).replace(/\0/g, "")
+  return decoded.trim().length > 0 ? Option.some(decoded) : Option.none()
 })
+
+/** Read plain text for a single-line field: embedded newlines collapse and
+ * surrounding whitespace is trimmed. Terminal paste events are handled
+ * separately by OpenTUI; OSC 52 cannot provide portable clipboard reads. */
+export const readSystemClipboard: Effect.Effect<Option.Option<string>, ClipboardError> = readSystemClipboardRaw.pipe(
+  Effect.map(text =>
+    Option.flatMap(text, value => {
+      const singleLine = value.replace(/[\r\n]+/g, "").trim()
+      return singleLine.length > 0 ? Option.some(singleLine) : Option.none()
+    })
+  )
+)
+
+/** Last copy made through dient, kept as an in-process yank register so `p`
+ * can paste even when the host clipboard is unavailable (SSH, headless). */
+let lastYankRegister: string | null = null
+
+export const lastClipboardText = (): string | null => lastYankRegister
 
 /** The renderer surface needed to mirror a copy into the terminal's own
  * clipboard (OSC 52), the only path that reaches a remote/SSH session. */
@@ -70,6 +83,7 @@ export const writeSystemClipboard = (
   terminal?: ClipboardTerminalSink
 ): Effect.Effect<ClipboardWriteResult> =>
   Effect.gen(function* () {
+    if (text.length > 0) lastYankRegister = text
     const terminalAccepted = mirrorToTerminal(terminal, text)
     const status = yield* Effect.tryPromise(() => hostClipboardForWrite().writeText(text)).pipe(
       Effect.map(result => result.status),

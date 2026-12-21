@@ -219,7 +219,9 @@ export function SchemaViewer({ info, visibleRows, offset, width }: SchemaViewerP
           )
         })}
         <box height={1} />
-        <text fg={c.textMuted}>{` j/k scroll · g/G ends · D/Esc close `}</text>
+        <text fg={c.textMuted}>
+          {` j/k scroll · ${width < 60 ? "" : "g/G ends · "}y copy · D/Esc close `}
+        </text>
       </ModalSurface>
     </box>
   )
