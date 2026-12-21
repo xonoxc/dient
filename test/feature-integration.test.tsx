@@ -298,8 +298,23 @@ describe("explorer feature integration", () => {
       const pastedByCtrlV = await waitForFrameDriven(setup, f => f.includes("| id") && f.includes("| name"))
       expect(pastedByCtrlV).toContain("alice@example.com")
 
+      /* Esc leaves INSERT for NORMAL; a second Esc closes the console. The
+         yanked table stays as this connection's draft when it reopens. */
+      await pressKeys(setup, ["ESCAPE"])
+      await setup.waitForFrame(f => f.includes("SQL · main · NORMAL"))
       await pressKeys(setup, ["ESCAPE"])
       await setup.waitForFrame(f => !f.includes("Ctrl+Enter run"))
+
+      await pressKeys(setup, ["SHIFT+q"])
+      await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      const reopened = await setup.waitForFrame(f => f.includes("1 │| id"))
+      expect(reopened).toContain("alice@example.com")
+      /* Clear the restored draft with Vim operators: Esc, gg, dG. */
+      await pressKeys(setup, ["ESCAPE", "g", "g", "d", "SHIFT+G"])
+      await setup.waitForFrame(f => !f.includes("| email"))
+      await pressKeys(setup, ["ESCAPE"])
+      await setup.waitForFrame(f => !f.includes("Ctrl+Enter run"))
+
       await pressKeys(setup, ["SHIFT+q"])
       await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
       await pressKeys(setup, ["p"])
@@ -341,14 +356,20 @@ describe("explorer feature integration", () => {
 
       await pressKeys(setup, ["SHIFT+q"])
       await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      /* The previous query survives as the draft; Ctrl+U clears the line. */
+      await pressKeys(setup, ["CTRL+u"])
       await pressKeys(setup, [..."select 'alt_enter' as v"])
       await pressKeys(setup, ["ALT+RETURN"])
       await setup.waitForFrame(f => f.includes("alt_enter") && f.includes("query returned 1 row"))
 
       await pressKeys(setup, ["SHIFT+q"])
       await setup.waitForFrame(f => f.includes("Ctrl+Enter run"))
+      /* Esc leaves INSERT; a raw legacy ESC settles only after OpenTUI's 20ms
+         sequence timeout, then a second Esc closes from NORMAL. */
       await pressKeys(setup, ["ESCAPE"])
-      /* A raw legacy ESC settles only after OpenTUI's 20ms sequence timeout. */
+      await Bun.sleep(60)
+      await setup.waitForFrame(f => f.includes("SQL · main · NORMAL"))
+      await pressKeys(setup, ["ESCAPE"])
       await Bun.sleep(60)
       await setup.waitForFrame(f => !f.includes("Ctrl+Enter run"))
     } finally {

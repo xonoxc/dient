@@ -33,18 +33,23 @@ import {
   parseCsv,
   type ExportFormat,
 } from "@/export/format"
+import { consoleDisplayLines } from "@/query/console"
 import {
-  EMPTY_CONSOLE,
-  backspaceConsole,
-  consoleDisplayLines,
-  consoleFromText,
-  consoleText,
-  deleteConsole,
-  insertConsoleText,
-  moveConsole,
-  newlineConsole,
-  type ConsoleState,
-} from "@/query/console"
+  EMPTY_CONSOLE_EDITOR,
+  commitConsoleEditor,
+  consoleEditorFromText,
+  consoleEditorText,
+  pasteConsoleEditorText,
+  pressConsoleEditorKey,
+  replaceConsoleEditorText,
+  type ConsoleEditorState,
+} from "@/query/console-editor"
+import {
+  cacheConsoleDraft,
+  cachedConsoleDraft,
+  loadConsoleDraft,
+  saveConsoleDraft,
+} from "@/query/console-draft"
 import {
   lastClipboardText,
   readSystemClipboardRaw,
@@ -255,20 +260,70 @@ export function ExplorerScreen() {
   /* Never leave the keyboard claimed if the screen goes away mid-edit. */
   useEffect(() => releaseText, [])
 
-  /* `Q` SQL console. The buffer is a pure state machine (`@/query/console`),
-     mirrored into a ref so a chord typed inside one frame edits the newest
-     text rather than a stale render snapshot. History is fetched per
-     connection when the console opens. */
+  /* `Q` SQL console. The buffer and modal editing live in pure state machines
+     (`@/query/console` + `@/query/console-editor`), mirrored into a ref so a
+     chord typed inside one frame edits the newest text rather than a stale
+     render snapshot. History and drafts are per connection. */
   const [consoleOpen, setConsoleOpen] = useState(false)
   const consoleOpenRef = useRef(false)
-  const [consoleState, setConsoleState] = useState<ConsoleState>(EMPTY_CONSOLE)
-  const consoleStateRef = useRef<ConsoleState>(EMPTY_CONSOLE)
+  const [consoleEditor, setConsoleEditor] = useState<ConsoleEditorState>(EMPTY_CONSOLE_EDITOR)
+  const consoleEditorRef = useRef<ConsoleEditorState>(EMPTY_CONSOLE_EDITOR)
+  const consoleConnectionIdRef = useRef<string | null>(null)
+  const consoleDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const consoleDraftPendingRef = useRef<{ readonly connectionId: string; readonly text: string } | null>(null)
   const consoleHistory = useRef<ReadonlyArray<string>>([])
   const consoleHistoryIndex = useRef(-1)
-  const applyConsole = (next: ConsoleState) => {
-    consoleStateRef.current = next
-    setConsoleState(next)
+
+  const flushConsoleDraft = (): void => {
+    if (consoleDraftTimerRef.current !== null) {
+      clearTimeout(consoleDraftTimerRef.current)
+      consoleDraftTimerRef.current = null
+    }
+    const pending = consoleDraftPendingRef.current
+    consoleDraftPendingRef.current = null
+    if (pending !== null) {
+      Effect.runFork(saveConsoleDraft(configStore, pending.connectionId, pending.text))
+    }
   }
+
+  const scheduleConsoleDraftSave = (connectionId: string, text: string): void => {
+    cacheConsoleDraft(configStore, connectionId, text)
+    consoleDraftPendingRef.current = { connectionId, text }
+    if (consoleDraftTimerRef.current !== null) clearTimeout(consoleDraftTimerRef.current)
+    consoleDraftTimerRef.current = setTimeout(() => {
+      consoleDraftTimerRef.current = null
+      const pending = consoleDraftPendingRef.current
+      consoleDraftPendingRef.current = null
+      if (pending !== null) {
+        Effect.runFork(saveConsoleDraft(configStore, pending.connectionId, pending.text))
+      }
+    }, 250)
+  }
+
+  const applyConsoleEditor = (
+    next: ConsoleEditorState,
+    options: { readonly persist?: boolean } = {}
+  ): void => {
+    if (next === consoleEditorRef.current) return
+    consoleEditorRef.current = next
+    setConsoleEditor(next)
+    if (options.persist !== false && consoleConnectionIdRef.current !== null) {
+      scheduleConsoleDraftSave(consoleConnectionIdRef.current, consoleEditorText(next))
+    }
+  }
+
+  /* Persist a draft still waiting on the debounce timer if the screen goes
+     away (settings ↔ explorer screen switch, or app exit). */
+  useEffect(
+    () => () => {
+      if (consoleDraftTimerRef.current !== null) clearTimeout(consoleDraftTimerRef.current)
+      const pending = consoleDraftPendingRef.current
+      if (pending !== null) {
+        Effect.runFork(saveConsoleDraft(configStore, pending.connectionId, pending.text))
+      }
+    },
+    [configStore]
+  )
 
   /* `/` search: a ref-backed buffer so a whole chord can be typed and entered
      inside one frame without dropping keys (mirrors the command line). */
@@ -289,10 +344,16 @@ export function ExplorerScreen() {
   const clipboardCacheRef = useRef<string | null>(null)
   const activeTextSurface = (): "console" | "finder" | "search" | null =>
     consoleOpenRef.current ? "console" : finderOpenRef.current ? "finder" : searchOpenRef.current ? "search" : null
-  const pasteIntoSurface = (surface: "console" | "finder" | "search", text: string): void => {
+  const pasteIntoSurface = (
+    surface: "console" | "finder" | "search",
+    text: string,
+    options: { readonly after?: boolean } = {}
+  ): void => {
     if (surface === "console") {
       if (!consoleOpenRef.current) return
-      applyConsole(insertConsoleText(consoleStateRef.current, text.replace(/\0/g, "")))
+      applyConsoleEditor(
+        pasteConsoleEditorText(consoleEditorRef.current, text.replace(/\0/g, ""), options)
+      )
       return
     }
     const clean = text
@@ -312,27 +373,31 @@ export function ExplorerScreen() {
     explorer.setSearch(searchBuffer.current)
     bumpSearch(v => v + 1)
   }
-  const pasteClipboardInto = (surface: "console" | "finder" | "search", announce: boolean): void => {
+  const pasteClipboardInto = (
+    surface: "console" | "finder" | "search",
+    announce: boolean,
+    options: { readonly after?: boolean } = {}
+  ): void => {
     Effect.runFork(
       readSystemClipboardRaw.pipe(
         Effect.tap(text =>
           Effect.sync(() => {
             if (Option.isSome(text)) {
               clipboardCacheRef.current = text.value
-              pasteIntoSurface(surface, text.value)
+              pasteIntoSurface(surface, text.value, options)
               return
             }
             /* An empty/unavailable system clipboard falls back to the last
                yank register, which also keeps Ctrl+V usable over SSH/headless. */
             const remembered = lastClipboardText()
-            if (remembered !== null) pasteIntoSurface(surface, remembered)
+            if (remembered !== null) pasteIntoSurface(surface, remembered, options)
             else if (announce) toasts.push("info", "clipboard is empty or unavailable")
           })
         ),
         Effect.catch(() =>
           Effect.sync(() => {
             const remembered = lastClipboardText()
-            if (remembered !== null) pasteIntoSurface(surface, remembered)
+            if (remembered !== null) pasteIntoSurface(surface, remembered, options)
             else if (announce) toasts.push("warning", "could not read system clipboard")
           })
         )
@@ -363,92 +428,49 @@ export function ExplorerScreen() {
     const key = e.name
 
     if (consoleOpenRef.current) {
-      /* Ctrl+Enter runs on terminals that report modifiers. Legacy terminals
-         collapse it into plain Enter, so Ctrl+J (linefeed) and Alt+Enter are
-         the same chord there and remain universally available. */
-      const enter = key === "return" || key === "enter" || key === "\r" || key === "kpenter"
-      if (
-        (enter && (e.ctrl === true || e.meta === true)) ||
-        key === "linefeed" ||
-        (e.ctrl === true && (key === "j" || key === "J"))
-      ) {
-        runConsole()
-        return true
-      }
-      if (key === "\u001b" || key === "Escape" || key === "escape") {
-        closeConsole()
-        return true
-      }
-      if (e.ctrl === true && (key === "e" || key === "E")) {
-        editConsoleInEditor()
-        return true
-      }
-      if (e.ctrl === true && (key === "v" || key === "V")) {
-        pasteClipboardInto("console", true)
-        return true
-      }
-      if (e.ctrl === true && (key === "p" || key === "up")) {
-        recallHistory(-1)
-        return true
-      }
-      if (e.ctrl === true && (key === "n" || key === "down")) {
-        recallHistory(1)
-        return true
-      }
-      if (key === "backspace") {
-        applyConsole(backspaceConsole(consoleStateRef.current))
-        return true
-      }
-      if (key === "delete" || key === "del") {
-        applyConsole(deleteConsole(consoleStateRef.current))
-        return true
-      }
-      if (key === "left") {
-        applyConsole(moveConsole(consoleStateRef.current, "left"))
-        return true
-      }
-      if (key === "right") {
-        applyConsole(moveConsole(consoleStateRef.current, "right"))
-        return true
-      }
-      if (key === "up") {
-        applyConsole(moveConsole(consoleStateRef.current, "up"))
-        return true
-      }
-      if (key === "down") {
-        applyConsole(moveConsole(consoleStateRef.current, "down"))
-        return true
-      }
-      if (key === "home") {
-        applyConsole(moveConsole(consoleStateRef.current, "home"))
-        return true
-      }
-      if (key === "end") {
-        applyConsole(moveConsole(consoleStateRef.current, "end"))
-        return true
-      }
-      if (key === "return" || key === "enter" || key === "\r") {
-        applyConsole(newlineConsole(consoleStateRef.current))
-        return true
-      }
-      if (key === "tab") {
-        applyConsole(insertConsoleText(consoleStateRef.current, "  "))
-        return true
-      }
-      const typed = resolveTypedChar(e)
-      if (typed !== null) {
-        /* On an empty console `p` is the Vim paste key: pull from the last
-           yank/system clipboard. Once there is SQL to edit, `p` is ordinary
-           text so typing "pragma…" still works. */
-        if (typed === "p" && consoleText(consoleStateRef.current) === "") {
+      const editor = consoleEditorRef.current
+      /* Preserve the empty-console paste shortcut in INSERT mode: `p` pastes
+         only when the buffer is empty; once there is SQL to write, `p` types
+         normally. NORMAL/VISUAL use the modal paste/register bindings. */
+      if (editor.mode === "insert" && consoleEditorText(editor) === "") {
+        const typed = resolveTypedChar(e)
+        if (
+          typed === "p" &&
+          e.ctrl !== true &&
+          e.meta !== true &&
+          e.option !== true
+        ) {
           const remembered = lastClipboardText() ?? clipboardCacheRef.current
           if (remembered !== null && remembered !== "") {
-            applyConsole(insertConsoleText(consoleStateRef.current, remembered))
+            applyConsoleEditor(pasteConsoleEditorText(editor, remembered))
             return true
           }
           refreshClipboardCache()
         }
-        applyConsole(insertConsoleText(consoleStateRef.current, typed))
+      }
+      const result = pressConsoleEditorKey(editor, e)
+      if (result.state !== editor) applyConsoleEditor(result.state)
+      switch (result.action._tag) {
+        case "run":
+          runConsole()
+          break
+        case "close":
+          closeConsole()
+          break
+        case "external-editor":
+          editConsoleInEditor()
+          break
+        case "paste-clipboard":
+          pasteClipboardInto("console", true)
+          break
+        case "paste-clipboard-pending":
+          pasteClipboardInto("console", true, { after: result.action.after })
+          break
+        case "history":
+          recallHistory(result.action.direction)
+          break
+        case "none":
+          break
       }
       return true
     }
@@ -530,15 +552,44 @@ export function ExplorerScreen() {
       toasts.push("error", `no SQL connection open for the console`)
       return
     }
+    const connectionId = active.connection.id
+    consoleConnectionIdRef.current = connectionId
     consoleOpenRef.current = true
     setConsoleOpen(true)
-    applyConsole(EMPTY_CONSOLE)
+    const cached = cachedConsoleDraft(configStore, connectionId)
+    if (cached !== undefined) {
+      applyConsoleEditor(consoleEditorFromText(cached), { persist: false })
+    } else {
+      applyConsoleEditor(EMPTY_CONSOLE_EDITOR, { persist: false })
+      Effect.runFork(
+        loadConsoleDraft(configStore, connectionId).pipe(
+          Effect.tap(text =>
+            Effect.sync(() => {
+              /* If another edit already cached this connection's draft, it is
+                 newer than the stored value — never overwrite it. */
+              if (cachedConsoleDraft(configStore, connectionId) !== undefined) return
+              cacheConsoleDraft(configStore, connectionId, text)
+              const current = consoleEditorRef.current
+              if (
+                text !== "" &&
+                consoleConnectionIdRef.current === connectionId &&
+                consoleOpenRef.current &&
+                consoleEditorText(current) === "" &&
+                current.undo.length === 0 &&
+                current.insertBase === null
+              ) {
+                applyConsoleEditor(consoleEditorFromText(text), { persist: false })
+              }
+            })
+          )
+        )
+      )
+    }
     consoleHistory.current = []
     consoleHistoryIndex.current = -1
     clipboardCacheRef.current = null
     refreshClipboardCache()
     claimText(cause)
-    const connectionId = active.connection.id
     Effect.runFork(
       configStore
         .listQueryHistory(connectionId)
@@ -554,13 +605,16 @@ export function ExplorerScreen() {
   }
 
   const closeConsole = () => {
+    flushConsoleDraft()
     consoleOpenRef.current = false
     releaseText()
     setConsoleOpen(false)
   }
 
   const runConsole = () => {
-    const sql = consoleText(consoleStateRef.current)
+    const committed = commitConsoleEditor(consoleEditorRef.current)
+    if (committed !== consoleEditorRef.current) applyConsoleEditor(committed)
+    const sql = consoleEditorText(committed)
     if (sql.trim() === "") {
       toasts.push("info", "nothing to run")
       return
@@ -572,7 +626,7 @@ export function ExplorerScreen() {
   const editConsoleInEditor = () => {
     if (editorBusyRef.current) return
     editorBusyRef.current = true
-    const current = consoleText(consoleStateRef.current)
+    const current = consoleEditorText(consoleEditorRef.current)
     editTextInEditor({
       renderer,
       label: "SQL console",
@@ -582,7 +636,13 @@ export function ExplorerScreen() {
       callbacks: {
         notice: message => toasts.push("info", message),
         error: message => toasts.push("error", message),
-        onSave: edited => applyConsole(consoleFromText(stripEditorNewline(edited, current))),
+        onSave: edited =>
+          applyConsoleEditor(
+            replaceConsoleEditorText(
+              consoleEditorRef.current,
+              stripEditorNewline(edited, consoleEditorText(consoleEditorRef.current))
+            )
+          ),
         done: () => {
           editorBusyRef.current = false
         },
@@ -603,7 +663,7 @@ export function ExplorerScreen() {
       index = Math.max(0, Math.min(history.length - 1, index + (direction < 0 ? 1 : -1)))
     }
     consoleHistoryIndex.current = index
-    applyConsole(consoleFromText(history[index]!))
+    applyConsoleEditor(replaceConsoleEditorText(consoleEditorRef.current, history[index]!))
   }
 
   const openSearch = (cause?: RoutedKey) => {
@@ -1772,8 +1832,9 @@ export function ExplorerScreen() {
     if (active?.database.engine === "rabbitmq") return
     setStatus({
       /* Finder and `/` search are text fields: while one is open the session is
-         in INSERT mode regardless of the vim mode behind it. */
-      mode: textInput.active ? "insert" : vimMode,
+         in INSERT mode regardless of the vim mode behind it. The SQL console
+         has its own modal state (INSERT/NORMAL/VISUAL). */
+      mode: consoleOpen ? consoleEditor.mode : textInput.active ? "insert" : vimMode,
       engine: active?.database.engine,
       database: active?.database.name,
       table: tableName ?? undefined,
@@ -1789,6 +1850,8 @@ export function ExplorerScreen() {
     })
   }, [
     setStatus,
+    consoleOpen,
+    consoleEditor.mode,
     vimMode,
     selectedCount,
     active,
@@ -2497,7 +2560,7 @@ export function ExplorerScreen() {
         )}
       {consoleOpen ? (
         <SqlConsole
-          state={consoleState}
+          state={consoleEditor}
           title={`SQL · ${active?.database.name ?? "console"}`}
           maxRows={Math.max(4, Math.min(14, height - 10))}
           paneWidth={dataWidth}
@@ -2569,7 +2632,7 @@ function SqlConsole({
   maxRows,
   paneWidth,
 }: {
-  state: ConsoleState
+  state: ConsoleEditorState
   title: string
   maxRows: number
   paneWidth: number
@@ -2577,10 +2640,13 @@ function SqlConsole({
   const theme = useTheme()
   const c = theme.colors
   const panelWidth = Math.max(40, Math.min(96, paneWidth - 4))
-  const lines = consoleDisplayLines(state)
+  const lines = consoleDisplayLines(state.buffer)
   /* Keep the cursor line in view without scrolling the whole buffer. */
-  const start = Math.max(0, Math.min(state.row - maxRows + 2, lines.length - maxRows))
+  const start = Math.max(0, Math.min(state.buffer.row - maxRows + 2, lines.length - maxRows))
   const visible = lines.slice(start, start + maxRows)
+  const modeLabel = state.mode.toUpperCase()
+  const modeColor =
+    state.mode === "insert" ? c.success : state.mode === "visual" ? c.warning : c.accent
 
   return (
     <box position="absolute" top={0} bottom={0} left={0} right={0} alignItems="center" flexDirection="column">
@@ -2588,6 +2654,7 @@ function SqlConsole({
       <ModalSurface width={panelWidth} paddingY={1} marginTop={4} elevated>
         <box height={1} flexDirection="row">
           <text fg={c.accent}>{title}</text>
+          <text fg={modeColor}> · {modeLabel}</text>
           <box flexGrow={1} />
           <text fg={c.textMuted}>Ctrl+Enter run</text>
         </box>
@@ -2599,8 +2666,14 @@ function SqlConsole({
           </box>
         ))}
         <box height={1} />
-        <text fg={c.textMuted}>Ctrl+E editor · Ctrl+P/N history</text>
-        <text fg={c.textMuted}>Ctrl+V paste · Ctrl+J run · Esc close</text>
+        <text fg={c.textMuted}>
+          {state.mode === "normal"
+            ? "i/a insert · v/V visual · dd/yy/cc · x · p/P paste · u undo · Esc close"
+            : state.mode === "visual"
+              ? "d/y/c act · o swap ends · Esc normal"
+              : "Esc normal · Ctrl+E editor · Ctrl+P/N history"}
+        </text>
+        <text fg={c.textMuted}>Ctrl+V paste · Ctrl+J run · Esc normal · Esc again close</text>
       </ModalSurface>
     </box>
   )

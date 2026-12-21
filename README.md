@@ -33,10 +33,13 @@ the table, and the keyboard never leaves them.
   filters the page, `n`/`N` walk the matches, and `]`/`[` sort by column.
 - **SQL console** — `Q` opens a multi-line buffer; `Ctrl+V` (or `p` when the
   buffer is empty) pastes, `Ctrl+Enter` runs it and reuses the grid for the
-  result. Dient automatically enables enhanced keyboard reporting in the
-  terminal at startup, so `Esc` and `Ctrl+Enter` arrive unambiguously with no
-  terminal configuration needed; `Ctrl+J`/`Alt+Enter` also run the query as a
-  fallback. History is kept per connection.
+  result. The editor starts in INSERT; `Esc` switches to NORMAL for Vim editing
+  (`dd`, `yy`, `cc`, `x`, `p`, `V`/`v` visual selection, `u` undo), and `Esc`
+  again closes it. Drafts and history are kept per connection, and drafts
+  survive closing, clearing, and running a query. Dient automatically enables
+  enhanced keyboard reporting in the terminal at startup, so `Esc` and
+  `Ctrl+Enter` arrive unambiguously with no terminal configuration needed;
+  `Ctrl+J`/`Alt+Enter` also run the query as a fallback.
 - **Insert and duplicate** — `o` adds a row, `O` duplicates the current one,
   both through the same `$EDITOR` `column: value` form as edits.
 - **Export and import** — `:export csv|tsv|json|insert` writes the current rows;
@@ -215,7 +218,7 @@ The rule is the same on every screen with more than one pane.
 | `o` / `O` | Insert a new row / duplicate the current row |
 | `r` | Reload the current table or Redis value |
 | `q` | Quit (normal mode) |
-| `Q` | Open the SQL console (`Ctrl+V` paste, `p` on empty; `Ctrl+Enter`/`Ctrl+J` run, `Esc` close) |
+| `Q` | Open the SQL console (Vim modes; per-connection drafts; `Ctrl+V` paste, `p` on empty; `Ctrl+Enter`/`Ctrl+J` run, `Esc` normal / close) |
 | `e` | View the full cell value (`y` copies it) |
 | `D` | Show the table schema as a column grid, then key/index/foreign-key sections and the DDL (`y` copies it) |
 | `V` | Start a row selection |

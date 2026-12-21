@@ -33,7 +33,7 @@ const EXPLORER: ReadonlyArray<Binding> = [
   ["V", "start row selection"],
   ["y", "copy selection; preview cell (Y row); viewer text value"],
   ["] / [", "sort next / previous column (asc → desc → off)"],
-  ["Q", "SQL console (Ctrl+V paste, p on empty; Ctrl+Enter/Ctrl+J run, Esc close)"],
+  ["Q", "SQL console (Vim modes, drafts; Ctrl+V/p paste; Ctrl+Enter run; Esc normal / close)"],
   ["Space", "open quick finder"],
   ["/", "filter current page"],
   ["n / N", "next / prev match"],
