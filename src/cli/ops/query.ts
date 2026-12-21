@@ -2,10 +2,12 @@ import { Effect, Option } from "effect"
 import { readFileSync } from "node:fs"
 import { CliInput } from "../input"
 import { isReadOnlySql } from "@/query/console"
+import { AGENT_QUERY_ACTION, AGENT_QUERY_KIND, encodeAgentQueryDetail } from "@/query/agent-query"
 import { jsonSafe } from "../json"
 import { CliFailure } from "../errors"
 import type { CliContext } from "../context"
 import { withSqlTarget } from "./sql"
+import { recordActivity } from "./activity"
 
 export interface QueryResult {
   readonly columns: ReadonlyArray<{ name: string; type?: string }>
@@ -94,14 +96,40 @@ export const run = (
         const result = yield* limited
         const duration = performance.now() - started
         yield* append(duration)
+        const readOnly = isReadOnlySql(trimmed)
+        const columns = result.columns.map(column =>
+          column.type === undefined ? { name: column.name } : { name: column.name, type: column.type }
+        )
+        const rows = jsonSafe(result.rows) as Record<string, unknown>[]
+        const historyRecorded = !noHistory
+        /* Publish the result alongside the statement so a running TUI can
+           show exactly what this invocation returned; a write only needs to
+           refresh the open table, while read-only results replace its grid. */
+        yield* recordActivity(session.store, {
+          kind: AGENT_QUERY_KIND,
+          action: AGENT_QUERY_ACTION,
+          connectionId: session.target.connection.id,
+          databaseId: session.target.database.id,
+          detail: encodeAgentQueryDetail({
+            sql: trimmed,
+            readOnly,
+            result: readOnly
+              ? {
+                  columns,
+                  rows,
+                  rowCount: rows.length,
+                  durationMs: Math.round(duration),
+                  historyRecorded,
+                }
+              : null,
+          }),
+        })
         return {
-          columns: result.columns.map(column =>
-            column.type === undefined ? { name: column.name } : { name: column.name, type: column.type }
-          ),
-          rows: jsonSafe(result.rows) as Record<string, unknown>[],
-          rowCount: result.rows.length,
+          columns,
+          rows,
+          rowCount: rows.length,
           durationMs: Math.round(duration),
-          historyRecorded: !noHistory,
+          historyRecorded,
         }
       })
     )

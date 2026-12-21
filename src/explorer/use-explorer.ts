@@ -18,6 +18,12 @@ import type { ActiveConnection, ColumnInfo, QueryError } from "@/drivers/types"
 import type { TableInfo } from "@/inspector/types"
 import { cleanIdentifier } from "@/query/identifier"
 import { isReadOnlySql } from "@/query/console"
+import {
+  AGENT_QUERY_ACTION,
+  AGENT_QUERY_KIND,
+  decodeAgentQueryDetail,
+  type AgentQueryDetail,
+} from "@/query/agent-query"
 import { parseRedisCommand, formatRedisReply } from "@/redis/command"
 import { formatTtl } from "@/redis/format"
 import type { RedisKeyDraft, RedisKeyInfo, RedisPage, RedisRowUpdate } from "@/redis/types"
@@ -184,6 +190,9 @@ export const useExplorer = (): UseExplorerResult => {
   const dialog = useDialog()
   const sessionReadOnly = useReadOnly()
   const { externalRevision, externalActivities } = useConfigRevision()
+  /* Explorer remounts after settings; do not replay the last external batch
+     (especially an old agent query result) when coming back. */
+  const lastExternalRevision = useRef(externalRevision)
 
   const [focus, setFocus] = useState<PanelFocus>("sidebar")
   const [statuses, setStatuses] = useState<Record<string, ConnectionStatus>>({})
@@ -261,6 +270,12 @@ export const useExplorer = (): UseExplorerResult => {
   /* Serializes external CLI/config refreshes so a slower old check cannot
      overwrite or reconnect after a newer snapshot has already landed. */
   const externalSyncToken = useRef(0)
+  /* A readable agent query targeting another connection waits here until
+     `selectActive` finishes connecting, then replaces the grid. */
+  const pendingAgentQuery = useRef<{
+    readonly connectionId: ConnectionId
+    readonly query: AgentQueryDetail
+  } | null>(null)
 
   const readOnly = sessionReadOnly || active?.connection.readOnly === true
   const guardWrite = (action: string): boolean => {
@@ -634,6 +649,33 @@ export const useExplorer = (): UseExplorerResult => {
     loadPage(tableName, Math.max(0, from - pageSize), false)
   }
 
+  /** Show an agent CLI read-only query result in the grid. The result came
+      from the CLI process itself, so the TUI does not re-run the statement. */
+  const applyAgentQueryResult = (query: AgentQueryDetail): boolean => {
+    const result = query.result
+    if (!query.readOnly || result === null) return false
+    const fiber = runningFiber.current
+    runningFiber.current = null
+    if (fiber) Effect.runFork(Fiber.interrupt(fiber))
+    generation.current++
+    setLoading(false)
+    setError(null)
+    setSearch("")
+    setColumns(result.columns)
+    setRows(result.rows)
+    setTableName("query")
+    setTableInfo(null)
+    setResultKind("query")
+    setTotal(result.rowCount)
+    offsetRef.current = 0
+    setOffset(0)
+    setActiveColumnState(0)
+    setLastQueryMs(result.durationMs)
+    const count = result.rowCount
+    toasts.push("info", `agent: query · ${count} ${count === 1 ? "row" : "rows"}`, 3500)
+    return true
+  }
+
   const selectActive = (
     index?: number,
     focusOnOpen: PanelFocus = "sidebar",
@@ -647,6 +689,7 @@ export const useExplorer = (): UseExplorerResult => {
 
     /* A table leaf opens straight into the data view. */
     if (target.kind === "table") {
+      pendingAgentQuery.current = null
       if (target.table) openTable(target.table)
       setFocus("table")
       return
@@ -654,15 +697,20 @@ export const useExplorer = (): UseExplorerResult => {
 
     /* A database with no stored connection can't be browsed from here. */
     if (target.kind === "database") {
+      pendingAgentQuery.current = null
       toasts.push("info", `"${target.label}" has no connection — add one from settings`)
       return
     }
 
     if (target.kind !== "connection") {
+      pendingAgentQuery.current = null
       sidebar.open(index ?? sidebar.cursorRef.current)
       return
     }
     const node = target
+    if (pendingAgentQuery.current?.connectionId !== node.refId) {
+      pendingAgentQuery.current = null
+    }
     const gen = ++generation.current
     setLoading(true)
     setError(null)
@@ -705,7 +753,12 @@ export const useExplorer = (): UseExplorerResult => {
               : yield* schemaInspector.listTables(handle)
         if (gen !== generation.current) return
         setTables(tableList)
-        if (handle.engine === "redis") {
+        const pendingQuery = pendingAgentQuery.current
+        const applyPending = pendingQuery !== null && pendingQuery.connectionId === node.refId
+        if (applyPending) pendingAgentQuery.current = null
+        if (applyPending && applyAgentQueryResult(pendingQuery.query)) {
+          /* The grid now shows the agent query result instead of the first table. */
+        } else if (handle.engine === "redis") {
           openRedisKeys()
         } else if (tableOnOpen && tableList.includes(tableOnOpen)) {
           openTable(tableOnOpen)
@@ -727,6 +780,9 @@ export const useExplorer = (): UseExplorerResult => {
         Effect.catch(cause =>
           Effect.gen(function* () {
             if (gen !== generation.current) return
+            if (pendingAgentQuery.current?.connectionId === node.refId) {
+              pendingAgentQuery.current = null
+            }
             activeExplorer.current = null
             activeHandle.current = null
             setActive(null)
@@ -1245,8 +1301,55 @@ export const useExplorer = (): UseExplorerResult => {
      this connection, and adopt/refresh connection metadata when the config
      itself changed. */
   useEffect(() => {
-    if (externalRevision === 0) return
+    if (externalRevision === 0 || externalRevision === lastExternalRevision.current) return
+    lastExternalRevision.current = externalRevision
+    /* A read-only CLI query carries its own result. If it targeted another
+       connection, switch to that connection and apply the result once the
+       connect finishes; otherwise the active-view path below handles it. */
+    let agentQuery: { readonly connectionId: ConnectionId; readonly query: AgentQueryDetail } | null = null
+    for (let i = externalActivities.length - 1; i >= 0; i--) {
+      const activity = externalActivities[i]!
+      if (activity.kind !== AGENT_QUERY_KIND || activity.action !== AGENT_QUERY_ACTION) continue
+      if (!activity.connectionId) continue
+      const query = decodeAgentQueryDetail(activity.detail)
+      if (query && query.readOnly && query.result) {
+        agentQuery = { connectionId: activity.connectionId, query }
+        break
+      }
+    }
     const target = activeExplorer.current
+    if (agentQuery && target?.id !== agentQuery.connectionId) {
+      const wanted = agentQuery
+      const token = ++externalSyncToken.current
+      Effect.runFork(
+        Effect.gen(function* () {
+          const found = yield* configStore.findConnection(wanted.connectionId).pipe(
+            Effect.map(value => value as { readonly connection: Connection; readonly database: Database }),
+            Effect.orElseSucceed(() => null)
+          )
+          if (token !== externalSyncToken.current || found === null) return
+          yield* Effect.sync(() => {
+            if (token !== externalSyncToken.current) return
+            pendingAgentQuery.current = { connectionId: wanted.connectionId, query: wanted.query }
+            const items = sidebar.itemsRef.current
+            const index = items.findIndex(
+              node => node.kind === "connection" && node.refId === wanted.connectionId
+            )
+            if (index >= 0) selectActive(index, "table")
+            else jumpToConnection(found.database.projectId, wanted.connectionId, "table")
+          })
+        }).pipe(
+          Effect.catchCause(cause =>
+            Effect.sync(() => {
+              if (token !== externalSyncToken.current) return
+              pendingAgentQuery.current = null
+              reportError("explorer.externalSync", describeError(cause), cause)
+            })
+          )
+        )
+      )
+      return
+    }
     if (!target) return
     const token = ++externalSyncToken.current
     const snapshot = { tableName, resultKind, offset: offsetRef.current }
@@ -1307,6 +1410,13 @@ export const useExplorer = (): UseExplorerResult => {
             if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
             const last = relevant[relevant.length - 1]!
             toasts.push("info", `agent: ${last.action}`, 2500)
+          })
+          return
+        }
+        if (agentQuery && agentQuery.connectionId === target.id) {
+          yield* Effect.sync(() => {
+            if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
+            applyAgentQueryResult(agentQuery.query)
           })
           return
         }
@@ -1398,7 +1508,15 @@ export const useExplorer = (): UseExplorerResult => {
       if (gen !== generation.current || token !== externalSyncToken.current) return
       yield* Effect.sync(() => {
         if (tableList !== null) setTables(tableList)
-        if (handle.engine === "redis") {
+        const appliedAgentQuery =
+          handle.engine !== "redis" &&
+          handle.engine !== "rabbitmq" &&
+          agentQuery !== null &&
+          agentQuery.connectionId === found.connection.id &&
+          applyAgentQueryResult(agentQuery.query)
+        if (appliedAgentQuery) {
+          /* Keep the query result visible after reconnecting. */
+        } else if (handle.engine === "redis") {
           openRedisKeys()
         } else if (handle.engine === "rabbitmq") {
           setLoading(false)

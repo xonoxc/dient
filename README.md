@@ -46,6 +46,11 @@ the table, and the keyboard never leaves them.
   `:import <file.csv>` inserts them; `:copy` yanks in any of those formats.
 - **Read-only guard** — `--readonly` or a per-connection flag blocks writes,
   deletes, imports, and non-SELECT console statements.
+- **Live agent CLI mirror** — the headless `dient` CLI shares the config store
+  with a running TUI. Config edits and data mutations refresh its open views
+  and show an `agent: …` toast, and read-only `dient query` results appear in
+  its query grid live (switching to the target connection if needed), with no
+  tmux or terminal-key automation.
 - **Connection management** — projects, databases and connections, with a live
   "test connection" probe, TLS CA/client-certificate paths, and a confirmation
   before any delete.

@@ -44,6 +44,86 @@ describe("live TUI sync with the CLI", () => {
     }
   })
 
+  test("an agent read-only query shows its returned rows in the open view", async () => {
+    const configPath = freshConfigFile()
+    const services = await resolveTestServices(configPath)
+    const seeded = await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      const cli = await runCliForTest(
+        [
+          "query",
+          seeded.connection.id,
+          "--sql",
+          "select name as agent_name, 'query-live-value' as agent_marker from users where id = 2",
+          "--no-history",
+        ],
+        { configPath }
+      )
+      expect(cli.exitCode).toBe(0)
+      const frame = await waitLong(
+        setup,
+        text =>
+          text.includes("QUERY") &&
+          text.includes("AGENT_NAME") &&
+          text.includes("AGENT_MARKER") &&
+          text.includes("query-live-value") &&
+          text.includes("agent: query")
+      )
+      expect(frame).toContain("bob")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("an agent query for another connection switches to it and shows the result", async () => {
+    const configPath = freshConfigFile()
+    const services = await resolveTestServices(configPath)
+    await seedProject(services.store, {
+      name: "alpha",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    const other = await seedProject(services.store, {
+      name: "beta",
+      database: "other",
+      engine: "sqlite",
+      filename: freshSqliteDataFile("orders", [{ id: 1, name: "order-one", email: "order@example.com" }]),
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      const cli = await runCliForTest(
+        [
+          "query",
+          other.connection.id,
+          "--sql",
+          "select 'cross-connection-live' as agent_marker from orders",
+          "--no-history",
+        ],
+        { configPath }
+      )
+      expect(cli.exitCode).toBe(0)
+      await waitLong(
+        setup,
+        frame =>
+          frame.includes("QUERY") &&
+          frame.includes("AGENT_MARKER") &&
+          frame.includes("cross-connection-live") &&
+          frame.includes("agent: query")
+      )
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
   test("an agent config change reloads the sidebar tree live", async () => {
     const configPath = freshConfigFile()
     const services = await resolveTestServices(configPath)

@@ -42,9 +42,9 @@ const mapError = (error: unknown): CliFailure => {
   return new CliFailure({ code: "internal", message: String(error) })
 }
 
-/* Read-only SQL commands do not need to wake a live TUI view. */
+/* SQL commands that can change data wake a live TUI view. `query` records its
+   own richer activity entry (including the SQL and result) in ops/query.ts. */
 const SQL_ACTIVITY_COMMANDS: ReadonlySet<string> = new Set([
-  "query",
   "rows insert",
   "rows update",
   "rows duplicate",
