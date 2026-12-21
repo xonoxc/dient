@@ -20,8 +20,11 @@ import { cleanIdentifier } from "@/query/identifier"
 import { isReadOnlySql } from "@/query/console"
 import {
   AGENT_QUERY_ACTION,
+  AGENT_QUERY_FAILED_ACTION,
   AGENT_QUERY_KIND,
+  AGENT_QUERY_STARTED_ACTION,
   decodeAgentQueryDetail,
+  previewAgentQuerySql,
   type AgentQueryDetail,
 } from "@/query/agent-query"
 import { parseRedisCommand, formatRedisReply } from "@/redis/command"
@@ -163,6 +166,21 @@ const PAGE_SIZE = 200
  */
 const describeTarget = (target: SidebarNode): string => target.database?.name ?? target.label
 
+/** Toast wording for an externally recorded CLI activity. Read-only query
+    results carry their own dedicated result toast; write queries can still
+    show the statement the agent ran. */
+const activityToastText = (activity: {
+  readonly kind: string
+  readonly action: string
+  readonly detail: string | null
+}): string => {
+  if (activity.kind === AGENT_QUERY_KIND && activity.action === AGENT_QUERY_ACTION) {
+    const query = decodeAgentQueryDetail(activity.detail)
+    return query ? `agent: query — ${previewAgentQuerySql(query.sql)}` : "agent: query"
+  }
+  return `agent: ${activity.action}`
+}
+
 export { rowMatches } from "@/table/filter"
 
 const connectionSignature = (connection: Connection): string =>
@@ -276,6 +294,21 @@ export const useExplorer = (): UseExplorerResult => {
     readonly connectionId: ConnectionId
     readonly query: AgentQueryDetail
   } | null>(null)
+  /* Persistent progress toast for an in-flight agent CLI query; dismissed or
+     replaced when its result/failure activity arrives. */
+  const agentQueryToast = useRef<number | null>(null)
+  const { dismiss: dismissToast } = toasts
+  /* Leaving the explorer (e.g. opening settings) must not strand a persistent
+     progress toast when the result arrives while this hook is unmounted. */
+  useEffect(
+    () => () => {
+      const id = agentQueryToast.current
+      if (id === null) return
+      agentQueryToast.current = null
+      dismissToast(id)
+    },
+    [dismissToast]
+  )
 
   const readOnly = sessionReadOnly || active?.connection.readOnly === true
   const guardWrite = (action: string): boolean => {
@@ -649,11 +682,28 @@ export const useExplorer = (): UseExplorerResult => {
     loadPage(tableName, Math.max(0, from - pageSize), false)
   }
 
+  const clearAgentQueryToast = (): void => {
+    const id = agentQueryToast.current
+    if (id === null) return
+    agentQueryToast.current = null
+    toasts.dismiss(id)
+  }
+
+  const showAgentQueryStarted = (sql: string): void => {
+    clearAgentQueryToast()
+    agentQueryToast.current = toasts.push(
+      "info",
+      `agent: running query — ${previewAgentQuerySql(sql, 56)}`,
+      0
+    )
+  }
+
   /** Show an agent CLI read-only query result in the grid. The result came
       from the CLI process itself, so the TUI does not re-run the statement. */
   const applyAgentQueryResult = (query: AgentQueryDetail): boolean => {
     const result = query.result
     if (!query.readOnly || result === null) return false
+    clearAgentQueryToast()
     const fiber = runningFiber.current
     runningFiber.current = null
     if (fiber) Effect.runFork(Fiber.interrupt(fiber))
@@ -672,7 +722,11 @@ export const useExplorer = (): UseExplorerResult => {
     setActiveColumnState(0)
     setLastQueryMs(result.durationMs)
     const count = result.rowCount
-    toasts.push("info", `agent: query · ${count} ${count === 1 ? "row" : "rows"}`, 3500)
+    toasts.push(
+      "info",
+      `agent: query · ${count} ${count === 1 ? "row" : "rows"} — ${previewAgentQuerySql(query.sql)}`,
+      5000
+    )
     return true
   }
 
@@ -1303,18 +1357,54 @@ export const useExplorer = (): UseExplorerResult => {
   useEffect(() => {
     if (externalRevision === 0 || externalRevision === lastExternalRevision.current) return
     lastExternalRevision.current = externalRevision
+    /* Agent queries arrive as a lifecycle: `query.started` (show a persistent
+       progress indicator), then `query` with the result or `query.failed`.
+       The start is useful for slow statements; for fast ones both entries land
+       in one poll batch and the finished/error toast names the statement. */
+    let latestQueryEvent: {
+      readonly action: string
+      readonly connectionId: ConnectionId | null
+      readonly query: AgentQueryDetail
+    } | null = null
+    for (let i = externalActivities.length - 1; i >= 0; i--) {
+      const activity = externalActivities[i]!
+      if (activity.kind !== AGENT_QUERY_KIND) continue
+      if (
+        activity.action !== AGENT_QUERY_ACTION &&
+        activity.action !== AGENT_QUERY_STARTED_ACTION &&
+        activity.action !== AGENT_QUERY_FAILED_ACTION
+      ) {
+        continue
+      }
+      const query = decodeAgentQueryDetail(activity.detail)
+      if (!query) continue
+      latestQueryEvent = {
+        action: activity.action,
+        connectionId: activity.connectionId,
+        query,
+      }
+      break
+    }
     /* A read-only CLI query carries its own result. If it targeted another
        connection, switch to that connection and apply the result once the
        connect finishes; otherwise the active-view path below handles it. */
     let agentQuery: { readonly connectionId: ConnectionId; readonly query: AgentQueryDetail } | null = null
-    for (let i = externalActivities.length - 1; i >= 0; i--) {
-      const activity = externalActivities[i]!
-      if (activity.kind !== AGENT_QUERY_KIND || activity.action !== AGENT_QUERY_ACTION) continue
-      if (!activity.connectionId) continue
-      const query = decodeAgentQueryDetail(activity.detail)
-      if (query && query.readOnly && query.result) {
-        agentQuery = { connectionId: activity.connectionId, query }
-        break
+    if (latestQueryEvent) {
+      const { action, connectionId, query } = latestQueryEvent
+      if (action === AGENT_QUERY_STARTED_ACTION) {
+        showAgentQueryStarted(query.sql)
+      } else if (action === AGENT_QUERY_FAILED_ACTION) {
+        clearAgentQueryToast()
+        toasts.push(
+          "error",
+          `agent: query failed — ${previewAgentQuerySql(query.sql, 48)}: ${query.error ?? "query failed"}`,
+          6000
+        )
+      } else {
+        clearAgentQueryToast()
+        if (query.readOnly && query.result && connectionId) {
+          agentQuery = { connectionId, query }
+        }
       }
     }
     const target = activeExplorer.current
@@ -1394,14 +1484,24 @@ export const useExplorer = (): UseExplorerResult => {
         found.database.projectId !== live.database.projectId
 
       if (!changed) {
-        const relevant = externalActivities.filter(activity => activity.connectionId === target.id)
+        /* Started/failed notices were handled above and do not carry a data
+           change that should reload the table. */
+        const relevant = externalActivities.filter(
+          activity =>
+            activity.connectionId === target.id &&
+            !(
+              activity.kind === AGENT_QUERY_KIND &&
+              (activity.action === AGENT_QUERY_STARTED_ACTION ||
+                activity.action === AGENT_QUERY_FAILED_ACTION)
+            )
+        )
         if (relevant.length === 0) return
         if (found.database.engine === "redis") {
           yield* Effect.sync(() => {
             if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
             reloadRedisCurrent()
             const last = relevant[relevant.length - 1]!
-            toasts.push("info", `agent: ${last.action}`, 2500)
+            toasts.push("info", activityToastText(last), 2500)
           })
           return
         }
@@ -1409,7 +1509,7 @@ export const useExplorer = (): UseExplorerResult => {
           yield* Effect.sync(() => {
             if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
             const last = relevant[relevant.length - 1]!
-            toasts.push("info", `agent: ${last.action}`, 2500)
+            toasts.push("info", activityToastText(last), 2500)
           })
           return
         }
@@ -1448,7 +1548,7 @@ export const useExplorer = (): UseExplorerResult => {
             }
           }
           const last = relevant[relevant.length - 1]!
-          toasts.push("info", `agent: ${last.action}`, 2500)
+          toasts.push("info", activityToastText(last), 2500)
         })
         return
       }

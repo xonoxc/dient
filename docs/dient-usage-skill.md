@@ -122,7 +122,13 @@ Shared precondition: the connection's engine must be SQL (`postgres`, `mysql`, `
 - History: appends the statement and rounded duration on success and failure (ignoring append failures) unless `--no-history`; response includes `historyRecorded`.
 - Timeout comes from the connection's `queryTimeoutMs`; there is no global `--timeout`. Timeout is `timeout` (exit 6).
 - Response: `columns` (name/type), `rows` (JSON-safe), `rowCount`, `durationMs`, `historyRecorded`. Query errors are `query` (exit 6).
-- Live TUI mirror: a successful `query` also records the statement and (for read-only SQL) its result in the config activity feed. Any TUI sharing that config store shows the result in its query grid live—switching to the target connection when needed—without terminal keystrokes or tmux automation. Write statements refresh the open view with an `agent: query` toast.
+- Live TUI mirror: `query` records its lifecycle in the config activity feed. A
+  running statement shows an `agent: running query — <sql>` indicator in any TUI
+  sharing that store; the finished toast names the statement and row count
+  (`agent: query · N rows — <sql>`), and failures show `agent: query failed`.
+  Read-only results appear in the query grid live—switching to the target
+  connection when needed—without terminal keystrokes or tmux automation. Write
+  statements refresh the open view with an `agent: query` toast.
 
 ### rows (6)
 - `dient rows list <ref> <table> [--limit <n, default 200, max 1000>] [--offset <n>] [--sort <column>:asc|desc] [--filter <substring>]` — client-side sort/filter after a page; response includes `columns`, `rows`, `total`, `limit`, `offset`, `sort`, `filter`.

@@ -48,9 +48,10 @@ the table, and the keyboard never leaves them.
   deletes, imports, and non-SELECT console statements.
 - **Live agent CLI mirror** — the headless `dient` CLI shares the config store
   with a running TUI. Config edits and data mutations refresh its open views
-  and show an `agent: …` toast, and read-only `dient query` results appear in
-  its query grid live (switching to the target connection if needed), with no
-  tmux or terminal-key automation.
+  and show an `agent: …` toast. An in-flight `dient query` shows a persistent
+  `agent: running query — <sql>` indicator, then its result/error toast names
+  the statement; read-only results appear in the query grid live (switching to
+  the target connection if needed), with no tmux or terminal-key automation.
 - **Connection management** — projects, databases and connections, with a live
   "test connection" probe, TLS CA/client-certificate paths, and a confirmation
   before any delete.

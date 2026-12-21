@@ -5,6 +5,11 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import App from "@/app"
+import {
+  AGENT_QUERY_KIND,
+  AGENT_QUERY_STARTED_ACTION,
+  encodeAgentQueryDetail,
+} from "@/query/agent-query"
 import { makeTheme } from "@/theme"
 import { pressKeys, renderApp, waitForFrameDriven } from "@test/support/render-ui"
 import { runCliForTest } from "@test/support/cli-fixture"
@@ -74,9 +79,102 @@ describe("live TUI sync with the CLI", () => {
           text.includes("AGENT_NAME") &&
           text.includes("AGENT_MARKER") &&
           text.includes("query-live-value") &&
-          text.includes("agent: query")
+          text.includes("agent: query · 1 row — select name")
       )
       expect(frame).toContain("bob")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("an in-flight agent query shows a progress indicator until its result arrives", async () => {
+    const configPath = freshConfigFile()
+    const services = await resolveTestServices(configPath)
+    const seeded = await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    const external = await resolveTestServices(configPath)
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      await Effect.runPromise(
+        external.store.recordActivity({
+          kind: AGENT_QUERY_KIND,
+          action: AGENT_QUERY_STARTED_ACTION,
+          connectionId: seeded.connection.id,
+          databaseId: seeded.database.id,
+          detail: encodeAgentQueryDetail({
+            sql: "select * from users where name = 'slow-marker'",
+            readOnly: true,
+            result: null,
+          }),
+        })
+      )
+      const progress = await waitLong(
+        setup,
+        frame => frame.includes("agent: running query") && frame.includes("slow-marker")
+      )
+      expect(progress).toContain("USERS")
+
+      const cli = await runCliForTest(
+        [
+          "query",
+          seeded.connection.id,
+          "--sql",
+          "select name as agent_name, 'slow-result' as agent_marker from users where id = 1",
+          "--no-history",
+        ],
+        { configPath }
+      )
+      expect(cli.exitCode).toBe(0)
+      await waitLong(
+        setup,
+        frame =>
+          frame.includes("QUERY") &&
+          frame.includes("slow-result") &&
+          frame.includes("agent: query · 1 row — select name") &&
+          !frame.includes("agent: running query")
+      )
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("a failed agent query reports the error and leaves the open table unchanged", async () => {
+    const configPath = freshConfigFile()
+    const services = await resolveTestServices(configPath)
+    const seeded = await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      const cli = await runCliForTest(
+        [
+          "query",
+          seeded.connection.id,
+          "--sql",
+          "select * from missing_table_live",
+          "--no-history",
+        ],
+        { configPath }
+      )
+      expect(cli.exitCode).toBe(6)
+      const frame = await waitLong(
+        setup,
+        text =>
+          text.includes("agent: query failed") &&
+          text.includes("missing_table_live") &&
+          text.includes("USERS") &&
+          text.includes("alice")
+      )
+      expect(frame).not.toContain("QUERY")
     } finally {
       setup.renderer.destroy()
     }

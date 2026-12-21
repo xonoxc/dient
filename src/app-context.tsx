@@ -108,7 +108,8 @@ export interface Toast {
 
 export interface ToastState {
   readonly toasts: ReadonlyArray<Toast>
-  readonly push: (kind: ToastKind, text: string, timeoutMs?: number) => void
+  /** Returns the toast id so a progress notice can be replaced when finished. */
+  readonly push: (kind: ToastKind, text: string, timeoutMs?: number) => number
   readonly dismiss: (id: number) => void
 }
 
@@ -131,11 +132,19 @@ export function ToastProvider({ children }: { children?: ReactNode }) {
   }, [])
 
   const push = useCallback(
-    (kind: ToastKind, text: string, timeoutMs: number = TOAST_DEFAULT_MS) => {
+    (kind: ToastKind, text: string, timeoutMs: number = TOAST_DEFAULT_MS): number => {
       const id = nextId.current++
       setToasts(current => [...current.slice(-3), { id, kind, text }])
-      const timer = setTimeout(() => dismiss(id), timeoutMs)
-      timers.current.set(id, timer)
+      /* A non-positive timeout keeps the toast until it is dismissed, used by
+         progress notices that are replaced by the command's outcome. */
+      if (timeoutMs > 0) {
+        const timer = setTimeout(() => {
+          timers.current.delete(id)
+          dismiss(id)
+        }, timeoutMs)
+        timers.current.set(id, timer)
+      }
+      return id
     },
     [dismiss]
   )

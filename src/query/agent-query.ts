@@ -21,12 +21,21 @@ export interface AgentQueryDetail {
   readonly sql: string
   readonly readOnly: boolean
   readonly result: AgentQueryResult | null
+  readonly error?: string
 }
 
 export const AGENT_QUERY_KIND = "sql"
 export const AGENT_QUERY_ACTION = "query"
+export const AGENT_QUERY_STARTED_ACTION = "query.started"
+export const AGENT_QUERY_FAILED_ACTION = "query.failed"
 
 export const encodeAgentQueryDetail = (detail: AgentQueryDetail): string => JSON.stringify(detail)
+
+/** One-line SQL for a toast/activity indicator, capped for narrow terminals. */
+export const previewAgentQuerySql = (sql: string, max = 64): string => {
+  const oneLine = sql.replace(/\s+/g, " ").trim()
+  return oneLine.length <= max ? oneLine : `${oneLine.slice(0, max - 1)}…`
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -61,5 +70,10 @@ export const decodeAgentQueryDetail = (detail: string | null | undefined): Agent
       historyRecorded: raw.historyRecorded === true,
     }
   }
-  return { sql: parsed.sql, readOnly: parsed.readOnly, result }
+  return {
+    sql: parsed.sql,
+    readOnly: parsed.readOnly,
+    result,
+    ...(typeof parsed.error === "string" ? { error: parsed.error } : {}),
+  }
 }

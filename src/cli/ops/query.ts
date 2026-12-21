@@ -2,7 +2,13 @@ import { Effect, Option } from "effect"
 import { readFileSync } from "node:fs"
 import { CliInput } from "../input"
 import { isReadOnlySql } from "@/query/console"
-import { AGENT_QUERY_ACTION, AGENT_QUERY_KIND, encodeAgentQueryDetail } from "@/query/agent-query"
+import {
+  AGENT_QUERY_ACTION,
+  AGENT_QUERY_FAILED_ACTION,
+  AGENT_QUERY_KIND,
+  AGENT_QUERY_STARTED_ACTION,
+  encodeAgentQueryDetail,
+} from "@/query/agent-query"
 import { jsonSafe } from "../json"
 import { CliFailure } from "../errors"
 import type { CliContext } from "../context"
@@ -57,13 +63,26 @@ export const run = (
     }
     return yield* withSqlTarget(ref, "query", session =>
       Effect.gen(function* () {
-        if ((ctx.readOnly || session.target.connection.readOnly === true) && !isReadOnlySql(trimmed)) {
+        const readOnly = isReadOnlySql(trimmed)
+        if ((ctx.readOnly || session.target.connection.readOnly === true) && !readOnly) {
           return yield* Effect.fail(
             new CliFailure({ code: "read_only", message: "read-only session — query is disabled for this statement" })
           )
         }
         const timeoutMs = session.target.connection.queryTimeoutMs ?? 0
         const started = performance.now()
+        const activityBase = {
+          kind: AGENT_QUERY_KIND,
+          connectionId: session.target.connection.id,
+          databaseId: session.target.database.id,
+        }
+        /* Announce the statement before execution so a live TUI can show
+           `agent: running query — <sql>` while a slow statement is in flight. */
+        yield* recordActivity(session.store, {
+          ...activityBase,
+          action: AGENT_QUERY_STARTED_ACTION,
+          detail: encodeAgentQueryDetail({ sql: trimmed, readOnly, result: null }),
+        })
         const append = (durationMs: number): Effect.Effect<void> =>
           noHistory
             ? Effect.void
@@ -93,10 +112,25 @@ export const run = (
                 )
               )
             : attempt
-        const result = yield* limited
+        const result = yield* limited.pipe(
+          Effect.catch(error =>
+            Effect.gen(function* () {
+              yield* recordActivity(session.store, {
+                ...activityBase,
+                action: AGENT_QUERY_FAILED_ACTION,
+                detail: encodeAgentQueryDetail({
+                  sql: trimmed,
+                  readOnly,
+                  result: null,
+                  error: error.message,
+                }),
+              })
+              return yield* Effect.fail(error)
+            })
+          )
+        )
         const duration = performance.now() - started
         yield* append(duration)
-        const readOnly = isReadOnlySql(trimmed)
         const columns = result.columns.map(column =>
           column.type === undefined ? { name: column.name } : { name: column.name, type: column.type }
         )
@@ -106,10 +140,8 @@ export const run = (
            show exactly what this invocation returned; a write only needs to
            refresh the open table, while read-only results replace its grid. */
         yield* recordActivity(session.store, {
-          kind: AGENT_QUERY_KIND,
+          ...activityBase,
           action: AGENT_QUERY_ACTION,
-          connectionId: session.target.connection.id,
-          databaseId: session.target.database.id,
           detail: encodeAgentQueryDetail({
             sql: trimmed,
             readOnly,
