@@ -26,7 +26,8 @@ import {
   type ConnectionTarget,
 } from "../resolve"
 import { requireWritable, requireYes } from "./util"
-import { assertRedisCommandReadOnly } from "./redis-guard"
+import { assertRedisCommandReadOnly, isRedisReadOnlyCommand } from "./redis-guard"
+import { recordActivity } from "./activity"
 import { jsonSafe } from "../json"
 
 const toCliFailure = (error: unknown): CliFailure => {
@@ -69,12 +70,26 @@ const runRedis = <A>(
   use: (
     handle: ActiveConnection,
     inspector: RedisInspectorService
-  ) => Effect.Effect<A, QueryError | CliFailure>
-): Effect.Effect<A, CliFailure, ConnectionManager | RedisInspector> =>
+  ) => Effect.Effect<A, QueryError | CliFailure>,
+  activity?: string
+): Effect.Effect<A, CliFailure, ConfigStore | ConnectionManager | RedisInspector> =>
   Effect.gen(function* () {
     const inspector = yield* RedisInspector
+    const store = yield* ConfigStore
     return yield* withActiveConnection(target.connection.id)(handle =>
-      use(handle, inspector).pipe(Effect.mapError(toCliFailure))
+      use(handle, inspector).pipe(
+        Effect.mapError(toCliFailure),
+        Effect.tap(() =>
+          activity === undefined
+            ? Effect.void
+            : recordActivity(store, {
+                kind: "redis",
+                action: activity,
+                connectionId: target.connection.id,
+                databaseId: target.database.id,
+              })
+        )
+      )
     )
   })
 
@@ -207,11 +222,14 @@ export const keysSet = (
     const target = yield* targetFor(ref, "redis keys set")
     yield* guardWritable(ctx, target, "redis keys set")
     const text = yield* chooseText(value, file, "--value", "--file")
-    yield* runRedis(target, (handle, inspector) =>
-      Effect.gen(function* () {
-        const info = yield* inspector.describeKey(handle, key)
-        yield* inspector.updateText(handle, info, text)
-      })
+    yield* runRedis(
+      target,
+      (handle, inspector) =>
+        Effect.gen(function* () {
+          const info = yield* inspector.describeKey(handle, key)
+          yield* inspector.updateText(handle, info, text)
+        }),
+      "redis keys set"
     )
     return { key, saved: true }
   })
@@ -233,7 +251,7 @@ export const keysCreate = (
     const parsed = parseRedisKeyDraft(content)
     if (!parsed.ok) return yield* Effect.fail(new CliFailure({ code: "usage", message: parsed.error }))
     const draft = parsed.draft
-    yield* runRedis(target, (handle, inspector) => inspector.createKey(handle, draft))
+    yield* runRedis(target, (handle, inspector) => inspector.createKey(handle, draft), "redis keys create")
     return { key: draft.key, type: draft.type, ttl: draft.ttl, created: true }
   })
 
@@ -253,7 +271,7 @@ export const keysTtl = (
     const parsed = parseRedisTtl(rawTtl)
     if (!parsed.ok) return yield* Effect.fail(new CliFailure({ code: "usage", message: parsed.error }))
     const ttl = parsed.ttl
-    yield* runRedis(target, (handle, inspector) => inspector.setTtl(handle, key, ttl))
+    yield* runRedis(target, (handle, inspector) => inspector.setTtl(handle, key, ttl), "redis keys ttl")
     return { key, ttl }
   })
 
@@ -270,7 +288,7 @@ export const keysRename = (
   Effect.gen(function* () {
     const target = yield* targetFor(ref, "redis keys rename")
     yield* guardWritable(ctx, target, "redis keys rename")
-    yield* runRedis(target, (handle, inspector) => inspector.renameKey(handle, key, newKey))
+    yield* runRedis(target, (handle, inspector) => inspector.renameKey(handle, key, newKey), "redis keys rename")
     return { key, renamedTo: newKey }
   })
 
@@ -288,7 +306,7 @@ export const keysDelete = (
     const target = yield* targetFor(ref, "redis keys delete")
     yield* guardWritable(ctx, target, "redis keys delete")
     yield* requireYes(yes, "delete Redis keys")
-    yield* runRedis(target, (handle, inspector) => inspector.deleteKeys(handle, keys))
+    yield* runRedis(target, (handle, inspector) => inspector.deleteKeys(handle, keys), "redis keys delete")
     return { deleted: keys.length }
   })
 
@@ -397,31 +415,34 @@ export const rowsUpdate = (
       return yield* Effect.fail(new CliFailure({ code: "no_changes", message: "no changes to apply" }))
     }
 
-    return yield* runRedis(target, (handle, inspector) =>
-      Effect.gen(function* () {
-        const info = yield* inspector.describeKey(handle, key)
-        const shape = redisRowShape(info.type)
-        if (shape === null) {
-          return yield* Effect.fail(
-            new CliFailure({
-              code: "unsupported",
-              message: `editing Redis type "${info.type}" is not supported`,
-            })
-          )
-        }
-        const row = parseRedisUpdateRow(shape, info.type, parsedRow.value)
-        if (!row.ok) return yield* Effect.fail(row.failure)
-        const updates = parseRedisUpdates(shape, info.type, parsedSet.value)
-        if (!updates.ok) return yield* Effect.fail(updates.failure)
-        if (updates.value.length === 0) {
-          return yield* Effect.fail(new CliFailure({ code: "no_changes", message: "no changes to apply" }))
-        }
-        yield* inspector.updateRow(handle, info, row.value, updates.value)
-        return {
-          key,
-          updates: updates.value.map(update => ({ column: update.column, value: update.param })),
-        }
-      })
+    return yield* runRedis(
+      target,
+      (handle, inspector) =>
+        Effect.gen(function* () {
+          const info = yield* inspector.describeKey(handle, key)
+          const shape = redisRowShape(info.type)
+          if (shape === null) {
+            return yield* Effect.fail(
+              new CliFailure({
+                code: "unsupported",
+                message: `editing Redis type "${info.type}" is not supported`,
+              })
+            )
+          }
+          const row = parseRedisUpdateRow(shape, info.type, parsedRow.value)
+          if (!row.ok) return yield* Effect.fail(row.failure)
+          const updates = parseRedisUpdates(shape, info.type, parsedSet.value)
+          if (!updates.ok) return yield* Effect.fail(updates.failure)
+          if (updates.value.length === 0) {
+            return yield* Effect.fail(new CliFailure({ code: "no_changes", message: "no changes to apply" }))
+          }
+          yield* inspector.updateRow(handle, info, row.value, updates.value)
+          return {
+            key,
+            updates: updates.value.map(update => ({ column: update.column, value: update.param })),
+          }
+        }),
+      "redis rows update"
     )
   })
 
@@ -499,23 +520,26 @@ export const rowsDelete = (
     }
     const parsedRows = parseJsonArray(rowsRaw, "--rows")
     if (!parsedRows.ok) return yield* Effect.fail(parsedRows.failure)
-    return yield* runRedis(target, (handle, inspector) =>
-      Effect.gen(function* () {
-        const info = yield* inspector.describeKey(handle, key)
-        const shape = redisRowShape(info.type)
-        if (shape === null) {
-          return yield* Effect.fail(
-            new CliFailure({
-              code: "unsupported",
-              message: `deleting rows from Redis type "${info.type}" is not supported`,
-            })
-          )
-        }
-        const rows = parseRedisDeleteRows(info.type, shape, parsedRows.value)
-        if (!rows.ok) return yield* Effect.fail(rows.failure)
-        yield* inspector.deleteRows(handle, info, rows.value)
-        return { key, deleted: rows.value.length }
-      })
+    return yield* runRedis(
+      target,
+      (handle, inspector) =>
+        Effect.gen(function* () {
+          const info = yield* inspector.describeKey(handle, key)
+          const shape = redisRowShape(info.type)
+          if (shape === null) {
+            return yield* Effect.fail(
+              new CliFailure({
+                code: "unsupported",
+                message: `deleting rows from Redis type "${info.type}" is not supported`,
+              })
+            )
+          }
+          const rows = parseRedisDeleteRows(info.type, shape, parsedRows.value)
+          if (!rows.ok) return yield* Effect.fail(rows.failure)
+          yield* inspector.deleteRows(handle, info, rows.value)
+          return { key, deleted: rows.value.length }
+        }),
+      "redis rows delete"
     )
   })
 
@@ -552,8 +576,10 @@ export const command = (
       { session: ctx.readOnly, connection: target.connection.readOnly === true },
       parsedCommand
     )
-    const reply = yield* runRedis(target, (handle, inspector) =>
-      inspector.runCommand(handle, buildRedisCommandLine(tokens))
+    const reply = yield* runRedis(
+      target,
+      (handle, inspector) => inspector.runCommand(handle, buildRedisCommandLine(tokens)),
+      isRedisReadOnlyCommand(parsedCommand.name) ? undefined : "redis command"
     )
     return { command: parsedCommand.display, reply: jsonSafe(reply) }
   })

@@ -5,6 +5,7 @@ import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
 import type { ScrollBoxRenderable } from "@opentui/core"
 import {
   useCommandLine,
+  useConfigRevision,
   useDialog,
   useRouter,
   useServices,
@@ -71,6 +72,7 @@ export function RabbitMqWorkspace({ active, focused }: { readonly active: Active
   const c = theme.colors
   const { connectionManager, rabbitmqDriver } = useServices()
   const { setStatus } = useSessionStatus()
+  const { externalRevision, externalActivities } = useConfigRevision()
   const toasts = useToasts()
   const dialog = useDialog()
   const router = useRouter()
@@ -123,7 +125,7 @@ export function RabbitMqWorkspace({ active, focused }: { readonly active: Active
     return () => {
       cancelled = true
     }
-  }, [active.id, connectionManager])
+  }, [active.id, active.connection, connectionManager])
 
   const refresh = useCallback(async () => {
     if (!handle) return
@@ -231,6 +233,15 @@ export function RabbitMqWorkspace({ active, focused }: { readonly active: Active
       setLoading(false)
     }
   }, [handle, messageQueue, rabbitmqDriver, toasts])
+
+  /* An agent CLI command mutated this broker: refresh queues/exchanges/bindings
+     and the open message list in place. */
+  useEffect(() => {
+    if (externalRevision === 0) return
+    if (!externalActivities.some(activity => activity.connectionId === active.id)) return
+    void refresh()
+    if (tab === "messages" && messageQueue !== "") void reloadMessages()
+  }, [externalRevision]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = useCallback(
     <A,>(effect: Effect.Effect<A, unknown>, success?: (value: A) => void, successText = "broker updated") => {

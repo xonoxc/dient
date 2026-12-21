@@ -163,6 +163,9 @@ export const useSidebar = (
      finder awaits `expandProject` and then indexes this ref — so a stale
      mirror would make them miss nodes the load just added. */
   const inFlight = useRef(new Map<ProjectId, Deferred.Deferred<void>>())
+  /* Incremented on every full refresh so a load started before the refresh
+     cannot overwrite the newer snapshot when it finally lands. */
+  const loadGeneration = useRef(0)
 
   const [items, setItems] = useState<ReadonlyArray<SidebarNode>>(() => buildTree(EMPTY, new Set()))
   const [cursor, setCursor] = useState(0)
@@ -215,7 +218,9 @@ export const useSidebar = (
        replaces the `cancelled` flag — a torn-down screen runs nothing. */
     const fiber = Effect.runFork(
       Effect.gen(function* () {
+        const generation = loadGeneration.current
         const projects = yield* configStore.listProjects().pipe(Effect.orElseSucceed(() => []))
+        if (generation !== loadGeneration.current) return
         dataRef.current = { ...dataRef.current, projects }
         /* A restored session may have projects expanded, and the per-project
            database cache died with the previous mount — refetch them, or the
@@ -225,6 +230,7 @@ export const useSidebar = (
           expandedProjects.map(projectId => ensureDatabases(projectId as ProjectId)),
           { concurrency: "unbounded" }
         )
+        if (generation !== loadGeneration.current) return
         yield* Effect.sync(recompute)
         yield* Effect.sync(() => setLoaded(true))
       })
@@ -234,37 +240,40 @@ export const useSidebar = (
     }
   }, [configStore])
 
-  /* Another screen mutated the config (settings creating a database, say). The
-     sidebar caches databases per project, so it has to drop that cache, re-read,
-     and expand the project the caller asked to reveal — otherwise a brand new
-     connection exists but the sidebar still shows a collapsed project with
-     nothing under it. */
+  /* The config changed — either from settings in this process or from an
+     external CLI command. Drop every cached database/connection list, re-read
+     the projects, and reload all expanded projects so renames, new databases,
+     and deleted connections appear without a manual refresh. */
   useEffect(() => {
     if (revision === 0) return
     const fiber = Effect.runFork(
       Effect.gen(function* () {
+        const generation = ++loadGeneration.current
         /* Drop the sharing handles so post-mutation loads start fresh — but
-           complete orphaned deferreds first, or a fiber awaiting one hangs.
-           In-flight loaders keep running to completion, as before. */
+           complete orphaned deferreds first, or a fiber awaiting one hangs. */
         yield* Effect.forEach([...inFlight.current.values()], deferred => Deferred.succeed(deferred, undefined), {
           discard: true,
         })
         yield* Effect.sync(() => inFlight.current.clear())
         const projects = yield* configStore.listProjects().pipe(Effect.orElseSucceed(() => []))
-        dataRef.current = { ...dataRef.current, projects }
-        const targets = reveal ? [reveal] : []
+        if (generation !== loadGeneration.current) return
+
+        const projectIds = new Set(projects.map(project => project.id))
+        const nextExpanded = new Set([...expandedRef.current].filter(id => projectIds.has(id as ProjectId)))
+        if (reveal && projectIds.has(reveal as ProjectId)) nextExpanded.add(reveal)
+        expandedRef.current = nextExpanded
+        yield* Effect.sync(() => setExpanded(new Set(nextExpanded)))
+
+        /* Start from a fresh cache so removed rows cannot linger. */
+        dataRef.current = { projects, databases: new Map(), connections: new Map() }
+        const targets = projects
+          .filter(project => nextExpanded.has(project.id))
+          .map(project => project.id)
         yield* Effect.all(
-          targets.map(projectId => ensureDatabases(projectId as ProjectId)),
+          targets.map(projectId => ensureDatabases(projectId)),
           { concurrency: "unbounded" }
         )
-        if (targets.length > 0) {
-          /* Update the ref synchronously: `recompute` below reads it, and
-             `setExpanded` alone would not be visible until the next render. */
-          const next = new Set(expandedRef.current)
-          for (const projectId of targets) next.add(projectId)
-          expandedRef.current = next
-          yield* Effect.sync(() => setExpanded(next))
-        }
+        if (generation !== loadGeneration.current) return
         yield* Effect.sync(recompute)
       })
     )
@@ -278,14 +287,13 @@ export const useSidebar = (
      it never rejects. */
   const loadDatabasesEffect = (projectId: ProjectId): Effect.Effect<void> =>
     Effect.gen(function* () {
+      const generation = loadGeneration.current
       const rows = yield* configStore.listDatabases(projectId).pipe(Effect.orElseSucceed(() => []))
-      const databases = new Map(dataRef.current.databases)
-      databases.set(projectId, rows)
+      if (generation !== loadGeneration.current) return
       /* Databases are leaves now — their (single) connection rides along, so
          the row can show status and connect in one step. Load the primary
          connection's params with the database, not on a later expand. */
-      const connections = new Map(dataRef.current.connections)
-      const missing = rows.filter(database => !connections.has(database.id))
+      const missing = rows.filter(database => !dataRef.current.connections.has(database.id))
       const loaded = yield* Effect.all(
         missing.map(database =>
           Effect.map(
@@ -295,6 +303,12 @@ export const useSidebar = (
         ),
         { concurrency: "unbounded" }
       )
+      if (generation !== loadGeneration.current) return
+      /* Merge against the latest maps: concurrent project loads may have
+         committed while this one was waiting on its connections. */
+      const databases = new Map(dataRef.current.databases)
+      databases.set(projectId, rows)
+      const connections = new Map(dataRef.current.connections)
       for (const { id, conns } of loaded) connections.set(id, conns)
       dataRef.current = { ...dataRef.current, databases, connections }
       yield* Effect.sync(recompute)

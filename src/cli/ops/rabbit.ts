@@ -6,6 +6,7 @@
  * before any driver call.
  */
 import { Effect } from "effect"
+import { ConfigStore } from "@/config"
 import { readFileSync } from "node:fs"
 import { RabbitMqDriver, type RabbitBinding, type RabbitMqDriverService } from "@/rabbitmq/driver"
 import type { ActiveConnection } from "@/drivers/types"
@@ -15,6 +16,7 @@ import { parseJsonObject, parseLimit } from "../args"
 import { CliInput, type CliInputService } from "../input"
 import { assertConnectionWritable, resolveConnectionRef, withActiveConnection } from "../resolve"
 import { requireWritable, requireYes } from "./util"
+import { recordActivity } from "./activity"
 
 type ExchangeType = "direct" | "fanout" | "topic" | "headers"
 
@@ -59,7 +61,21 @@ const withRabbit = <A, E>(
     }
     if (guard.mutating) yield* assertConnectionWritable(ctx, target.connection, guard.action)
     const driver = yield* RabbitMqDriver
-    return yield* withActiveConnection(target.connection.id)(handle => use(handle, driver))
+    const store = yield* ConfigStore
+    return yield* withActiveConnection(target.connection.id)(handle =>
+      use(handle, driver).pipe(
+        Effect.tap(() =>
+          guard.mutating
+            ? recordActivity(store, {
+                kind: "rabbit",
+                action: command,
+                connectionId: target.connection.id,
+                databaseId: target.database.id,
+              })
+            : Effect.void
+        )
+      )
+    )
   })
 
 const limit = (raw: string | undefined, fallback: number, max: number, option: string) => {

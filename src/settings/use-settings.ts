@@ -261,7 +261,7 @@ export const useSettings = (): UseSettingsResult => {
       toasts.push("error", `failed to add: ${describeError(cause)}`)
     })
 
-  const refresh = (): void => {
+  const refresh = (preserveForm = false): void => {
     const restore = (): void => {
       formRef.current = null
       draftRef.current = ""
@@ -307,7 +307,11 @@ export const useSettings = (): UseSettingsResult => {
           { concurrency: "unbounded" }
         )
       }).pipe(
-        Effect.ensuring(Effect.sync(restore)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (!preserveForm) restore()
+          })
+        ),
         Effect.catch(() =>
           Effect.sync(() => {
             setProjects([])
@@ -318,6 +322,14 @@ export const useSettings = (): UseSettingsResult => {
   }
 
   useEffect(refresh, [configStore])
+
+  /* An agent or another process changed the config while settings is open:
+     reload the tree without discarding an in-progress form draft. */
+  const externalRevision = configRevision.externalRevision
+  useEffect(() => {
+    if (externalRevision === 0) return
+    refresh(true)
+  }, [externalRevision]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const items = useMemo(
     () => buildSettingsTree(projects, databases, connections, expanded),

@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Effect, Result, Fiber, Option } from "effect"
 import { describeError } from "@/errors/describe"
-import { useDialog, useReadOnly, useServices, useToasts } from "@/app-context"
+import { useConfigRevision, useDialog, useReadOnly, useServices, useToasts } from "@/app-context"
 import { useSidebar, type SidebarNode, type TablesByConnection } from "@/sidebar/use-sidebar"
 import type { ConnectionStatus } from "@/connection/connection-manager"
 import type { Connection, ConnectionId, Database, ProjectId } from "@/domain"
@@ -159,11 +159,31 @@ const describeTarget = (target: SidebarNode): string => target.database?.name ??
 
 export { rowMatches } from "@/table/filter"
 
+const connectionSignature = (connection: Connection): string =>
+  JSON.stringify([
+    connection.id,
+    connection.databaseId,
+    connection.host,
+    connection.port,
+    connection.user,
+    connection.password,
+    connection.filename,
+    connection.defaultDatabase,
+    connection.tls,
+    connection.tlsCa,
+    connection.tlsCert,
+    connection.tlsKey,
+    connection.tlsRejectUnauthorized,
+    connection.readOnly,
+    connection.queryTimeoutMs,
+  ])
+
 export const useExplorer = (): UseExplorerResult => {
   const { configStore, connectionManager, schemaInspector, redisInspector, queryExecutor, errorLog } = useServices()
   const toasts = useToasts()
   const dialog = useDialog()
   const sessionReadOnly = useReadOnly()
+  const { externalRevision, externalActivities } = useConfigRevision()
 
   const [focus, setFocus] = useState<PanelFocus>("sidebar")
   const [statuses, setStatuses] = useState<Record<string, ConnectionStatus>>({})
@@ -238,6 +258,9 @@ export const useExplorer = (): UseExplorerResult => {
   const activeHandle = useRef<ActiveConnection | null>(null)
   const activeExplorer = useRef<ActiveExplorer | null>(null)
   const generation = useRef(0)
+  /* Serializes external CLI/config refreshes so a slower old check cannot
+     overwrite or reconnect after a newer snapshot has already landed. */
+  const externalSyncToken = useRef(0)
 
   const readOnly = sessionReadOnly || active?.connection.readOnly === true
   const guardWrite = (action: string): boolean => {
@@ -1216,6 +1239,205 @@ export const useExplorer = (): UseExplorerResult => {
     Effect.runFork(Fiber.interrupt(fiber))
     toasts.push("info", "query cancelled")
   }
+
+  /* Changes committed by the agent CLI (or another process) arrive through
+     ConfigRevisionProvider. Reload the active view when the activity targets
+     this connection, and adopt/refresh connection metadata when the config
+     itself changed. */
+  useEffect(() => {
+    if (externalRevision === 0) return
+    const target = activeExplorer.current
+    if (!target) return
+    const token = ++externalSyncToken.current
+    const snapshot = { tableName, resultKind, offset: offsetRef.current }
+
+    const program = Effect.gen(function* () {
+      const found = yield* configStore.findConnection(target.id).pipe(
+        Effect.map(value => value as { readonly connection: Connection; readonly database: Database }),
+        Effect.orElseSucceed(() => null)
+      )
+      if (token !== externalSyncToken.current) return
+      const live = activeExplorer.current
+      if (!live || live.id !== target.id) return
+
+      if (found === null) {
+        yield* Effect.sync(() => {
+          if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
+          generation.current++
+          activeExplorer.current = null
+          activeHandle.current = null
+          Effect.runFork(connectionManager.disconnect(target.id).pipe(Effect.ignore))
+          setActive(null)
+          setTables([])
+          setTableName(null)
+          setRows([])
+          setColumns([])
+          setTableInfo(null)
+          setTotal(null)
+          setResultKind(null)
+          setLoading(false)
+          setSearch("")
+          resetRedis()
+          setStatusPoll(poll => poll + 1)
+          toasts.push("info", `connection "${target.database.name}" was removed`)
+        })
+        return
+      }
+
+      const changed =
+        connectionSignature(found.connection) !== connectionSignature(live.connection) ||
+        found.database.name !== live.database.name ||
+        found.database.engine !== live.database.engine ||
+        found.database.projectId !== live.database.projectId
+
+      if (!changed) {
+        const relevant = externalActivities.filter(activity => activity.connectionId === target.id)
+        if (relevant.length === 0) return
+        if (found.database.engine === "redis") {
+          yield* Effect.sync(() => {
+            if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
+            reloadRedisCurrent()
+            const last = relevant[relevant.length - 1]!
+            toasts.push("info", `agent: ${last.action}`, 2500)
+          })
+          return
+        }
+        if (found.database.engine === "rabbitmq") {
+          yield* Effect.sync(() => {
+            if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
+            const last = relevant[relevant.length - 1]!
+            toasts.push("info", `agent: ${last.action}`, 2500)
+          })
+          return
+        }
+        /* SQL: the agent may have changed rows or the table list (DDL through
+           `query`), so refresh the table directory before reloading the open
+           table on the same page. */
+        const handle = activeHandle.current
+        const tableList =
+          handle && snapshot.resultKind === "table" && snapshot.tableName
+            ? yield* schemaInspector.listTables(handle).pipe(Effect.orElseSucceed(() => null))
+            : null
+        if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
+        yield* Effect.sync(() => {
+          if (token !== externalSyncToken.current || activeExplorer.current?.id !== target.id) return
+          if (tableList !== null) setTables(tableList)
+          if (snapshot.resultKind === "table" && snapshot.tableName) {
+            if (tableList === null || tableList.includes(snapshot.tableName)) {
+              loadPage(snapshot.tableName, snapshot.offset, true)
+            } else if (tableList.length > 0) {
+              openTable(tableList[0]!)
+            } else {
+              setLoading(false)
+              setTableName(null)
+              setRows([])
+              setColumns([])
+              setTableInfo(null)
+              setTotal(null)
+              setResultKind(null)
+            }
+          }
+          const last = relevant[relevant.length - 1]!
+          toasts.push("info", `agent: ${last.action}`, 2500)
+        })
+        return
+      }
+
+      /* Connection settings changed: reconnect with the fresh config, then
+         restore the current table (or the first available view). */
+      const gen = ++generation.current
+      const updated: ActiveExplorer = {
+        id: found.connection.id,
+        connection: found.connection,
+        database: found.database,
+      }
+      yield* Effect.sync(() => {
+        if (token !== externalSyncToken.current) return
+        activeExplorer.current = updated
+        activeHandle.current = null
+        setActive(updated)
+        setLoading(true)
+        setError(null)
+        setTables([])
+        setResultKind(null)
+        setTableName(null)
+        setRows([])
+        setColumns([])
+        setTableInfo(null)
+        setTotal(null)
+        setSearch("")
+        resetRedis()
+      })
+      if (token !== externalSyncToken.current || gen !== generation.current) return
+
+      yield* connectionManager.disconnect(target.id).pipe(Effect.catchCause(() => Effect.void))
+      const handle = yield* connectionManager.connect(found.connection.id).pipe(
+        Effect.map(value => value as ActiveConnection | null),
+        Effect.catchCause(cause =>
+          Effect.sync(() => {
+            if (gen !== generation.current) return null
+            activeExplorer.current = null
+            activeHandle.current = null
+            setActive(null)
+            setLoading(false)
+            setStatusPoll(poll => poll + 1)
+            reportError("explorer.reconnect", `reconnect failed: ${describeError(cause)}`, cause)
+            return null
+          })
+        )
+      )
+      if (handle === null || gen !== generation.current || token !== externalSyncToken.current) return
+      activeHandle.current = handle
+
+      const tableList =
+        handle.engine === "redis"
+          ? ["keys"]
+          : handle.engine === "rabbitmq"
+            ? []
+            : yield* schemaInspector.listTables(handle).pipe(Effect.orElseSucceed(() => null))
+      if (gen !== generation.current || token !== externalSyncToken.current) return
+      yield* Effect.sync(() => {
+        if (tableList !== null) setTables(tableList)
+        if (handle.engine === "redis") {
+          openRedisKeys()
+        } else if (handle.engine === "rabbitmq") {
+          setLoading(false)
+          setTableName(null)
+          setRows([])
+          setColumns([])
+          setTableInfo(null)
+          setTotal(null)
+          setResultKind(null)
+        } else if (snapshot.tableName && snapshot.tableName !== "keys" && tableList?.includes(snapshot.tableName)) {
+          setResultKind("table")
+          loadPage(snapshot.tableName, snapshot.offset, true)
+        } else if (tableList !== null && tableList.length > 0) {
+          openTable(tableList[0]!)
+        } else {
+          setLoading(false)
+          setTableName(null)
+          setRows([])
+          setColumns([])
+          setTableInfo(null)
+          setTotal(null)
+          setResultKind(null)
+        }
+        toasts.push("info", `reconnected ${found.database.name}`, 2500)
+      })
+    })
+
+    Effect.runFork(
+      program.pipe(
+        Effect.catchCause(cause =>
+          Effect.sync(() => {
+            if (token === externalSyncToken.current) {
+              reportError("explorer.externalSync", describeError(cause), cause)
+            }
+          })
+        )
+      )
+    )
+  }, [externalRevision]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const setSort = (next: SortState | null): void => {
     table.setSort(next)

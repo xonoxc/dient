@@ -27,8 +27,16 @@ export const connectSqlite = (
       /* `SqliteClient.make` opens the file lazily in v4, so run a probe to
          surface an unwritable path (or any other constructor throw) at
          connect time. `catchCause` folds every cause — fail or die — into the
-         typed `ConnectionError`. */
-      Effect.flatMap(client => client.unsafe("SELECT 1").pipe(Effect.as(client))),
+         typed `ConnectionError`. The busy timeout lets the TUI and an agent
+         CLI access the same SQLite data file at once instead of failing on
+         short lock contention. */
+      Effect.flatMap(client =>
+        Effect.gen(function* () {
+          yield* client.unsafe("PRAGMA busy_timeout = 5000")
+          yield* client.unsafe("SELECT 1")
+          return client
+        })
+      ),
       Effect.catchCause(cause =>
         Effect.fail(
           new ConnectionError({

@@ -85,6 +85,32 @@ export interface QueryHistoryEntry {
   readonly durationMs: number | null
 }
 
+export interface ActivityEntry {
+  readonly id: number
+  readonly kind: string
+  readonly action: string
+  readonly connectionId: ConnectionId | null
+  readonly databaseId: DatabaseId | null
+  readonly detail: string | null
+  readonly createdAt: string
+}
+
+export interface RecordActivityInput {
+  readonly kind: string
+  readonly action: string
+  readonly connectionId?: ConnectionId
+  readonly databaseId?: DatabaseId
+  readonly detail?: string
+}
+
+export interface ConfigChangeMarker {
+  /** SQLite `PRAGMA data_version`, which only changes for commits made by
+      other connections (this TUI's own writes leave it alone). */
+  readonly dataVersion: number
+  /** Highest activity-log id, used to find CLI data operations. */
+  readonly activityId: number
+}
+
 export interface ConfigStoreService {
   readonly createProject: (input: CreateProjectInput) => Effect.Effect<Project, ConfigError>
   readonly listProjects: () => Effect.Effect<ReadonlyArray<Project>, ConfigError>
@@ -116,6 +142,14 @@ export interface ConfigStoreService {
   ) => Effect.Effect<void, ConfigError>
   readonly clearQueryHistory: (connectionId: ConnectionId) => Effect.Effect<void, ConfigError>
 
+  /** Cheap polling snapshot for watching changes made by other processes. */
+  readonly getChangeMarker: () => Effect.Effect<ConfigChangeMarker, ConfigError>
+  readonly recordActivity: (input: RecordActivityInput) => Effect.Effect<void, ConfigError>
+  readonly listActivityAfter: (
+    afterId: number,
+    limit?: number
+  ) => Effect.Effect<ReadonlyArray<ActivityEntry>, ConfigError>
+
   readonly getSetting: (key: string) => Effect.Effect<string | undefined, ConfigError>
   readonly listSettings: () => Effect.Effect<
     ReadonlyArray<{ readonly key: string; readonly value: string }>,
@@ -144,6 +178,12 @@ export namespace ConfigStore {
           transformQueryNames: camelToSnake,
           transformResultNames: snakeToCamel,
         }).pipe(Effect.orDie)
+
+        /* The TUI and CLI run as separate processes against the same config
+           file. WAL lets readers and a writer work concurrently, and the busy
+           timeout retries short write contention instead of failing. */
+        yield* sql`PRAGMA busy_timeout = 5000`.pipe(Effect.orDie)
+        yield* sql`PRAGMA journal_mode = WAL`.pipe(Effect.orDie)
 
         yield* runMigrations(sql).pipe(Effect.orDie)
 
@@ -384,6 +424,60 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
 
   clearQueryHistory: connectionId =>
     onError(sql`DELETE FROM query_history WHERE connection_id = ${connectionId}`),
+
+  getChangeMarker: () =>
+    onError(
+      Effect.gen(function* () {
+        const versionRows = yield* sql`PRAGMA data_version`
+        const activityRows = yield* sql`SELECT COALESCE(MAX(id), 0) AS activity_id FROM activity_log`
+        return {
+          dataVersion: Number((versionRows[0] as { dataVersion?: number } | undefined)?.dataVersion ?? 0),
+          activityId: Number((activityRows[0] as { activityId?: number } | undefined)?.activityId ?? 0),
+        }
+      })
+    ),
+
+  recordActivity: input =>
+    onError(
+      Effect.gen(function* () {
+        yield* sql`INSERT INTO activity_log ${sql.insert({
+          kind: input.kind,
+          action: input.action,
+          connectionId: input.connectionId ?? null,
+          databaseId: input.databaseId ?? null,
+          detail: input.detail ?? null,
+          createdAt: new Date().toISOString(),
+        })}`
+        /* Keep the feed bounded without letting cleanup race a reader: older
+           rows simply fall off once there are more than 1000 newer ones. */
+        yield* sql`
+          DELETE FROM activity_log
+          WHERE id <= (SELECT COALESCE(MAX(id), 0) - 1000 FROM activity_log)
+        `
+      })
+    ),
+
+  listActivityAfter: (afterId, limit = 1000) =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`
+          SELECT id, kind, action, connection_id, database_id, detail, created_at
+          FROM activity_log
+          WHERE id > ${afterId}
+          ORDER BY id ASC
+          LIMIT ${limit}
+        `
+        return rows.map(row => ({
+          id: Number(row.id),
+          kind: row.kind as string,
+          action: row.action as string,
+          connectionId: (row.connectionId as ConnectionId | null | undefined) ?? null,
+          databaseId: (row.databaseId as DatabaseId | null | undefined) ?? null,
+          detail: (row.detail as string | null | undefined) ?? null,
+          createdAt: row.createdAt as string,
+        }))
+      })
+    ),
 
   getSetting: key =>
     onError(

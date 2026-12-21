@@ -8,9 +8,10 @@
  * drive key events through the real renderer.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { Effect } from "effect"
 
 import type { ReactNode } from "react"
-import type { ConfigStoreService } from "@/config"
+import type { ActivityEntry, ConfigChangeMarker, ConfigStoreService } from "@/config"
 import type { ConnectionManagerService } from "@/connection/connection-manager"
 import type { QueryExecutorService } from "@/query/query-executor"
 import type { SchemaInspectorService } from "@/inspector"
@@ -421,8 +422,14 @@ export function useTextInput(): TextInputState {
 }
 
 export interface ConfigRevisionState {
-  /** Bumped whenever the config store is mutated. */
+  /** Bumped whenever the config store is mutated (inside this process or by
+      another process such as an agent's CLI command). */
   readonly revision: number
+  /** Bumped only for changes made outside this TUI process. */
+  readonly externalRevision: number
+  /** Activity entries recorded by CLI data commands in the latest external
+      batch; empty when the external change came from config edits alone. */
+  readonly externalActivities: ReadonlyArray<ActivityEntry>
   /** The project a caller wants revealed, if any. */
   readonly reveal: string | null
   /**
@@ -435,15 +442,84 @@ export interface ConfigRevisionState {
 
 const ConfigRevisionContext = createContext<ConfigRevisionState | null>(null)
 
+/** How often the TUI checks for commits from the CLI or another process. */
+const CONFIG_POLL_MS = 200
+
 export function ConfigRevisionProvider({ children }: { children?: ReactNode }) {
-  const [state, setState] = useState<{ revision: number; reveal: string | null }>({ revision: 0, reveal: null })
+  const { configStore } = useServices()
+  const [state, setState] = useState<{
+    revision: number
+    externalRevision: number
+    externalActivities: ReadonlyArray<ActivityEntry>
+    reveal: string | null
+  }>({ revision: 0, externalRevision: 0, externalActivities: [], reveal: null })
+
+  useEffect(() => {
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let marker: ConfigChangeMarker | null = null
+    const schedule = (): void => {
+      if (cancelled) return
+      timer = setTimeout(() => {
+        timer = null
+        void tick()
+      }, CONFIG_POLL_MS)
+    }
+    const tick = async (): Promise<void> => {
+      if (cancelled) return
+      try {
+        const next = await Effect.runPromise(configStore.getChangeMarker())
+        if (cancelled) return
+        if (marker === null) {
+          marker = next
+          schedule()
+          return
+        }
+        const configChanged = next.dataVersion !== marker.dataVersion
+        const hadActivity = next.activityId > marker.activityId
+        if (!configChanged && !hadActivity) {
+          schedule()
+          return
+        }
+        const previous = marker
+        marker = next
+        let activities: ReadonlyArray<ActivityEntry> = []
+        if (hadActivity) {
+          activities = await Effect.runPromise(configStore.listActivityAfter(previous.activityId))
+          if (cancelled) return
+        }
+        setState(current => ({
+          revision: current.revision + 1,
+          externalRevision: current.externalRevision + 1,
+          externalActivities: activities,
+          reveal: null,
+        }))
+      } catch {
+        /* Keep polling on transient errors (e.g. a busy config file). */
+      }
+      schedule()
+    }
+    /* Establish the baseline immediately so commits already present when the
+       TUI starts are not replayed as fresh external changes. */
+    void tick()
+    return () => {
+      cancelled = true
+      if (timer !== null) clearTimeout(timer)
+    }
+  }, [configStore])
 
   const value = useMemo<ConfigRevisionState>(
     () => ({
       revision: state.revision,
+      externalRevision: state.externalRevision,
+      externalActivities: state.externalActivities,
       reveal: state.reveal,
       bump: revealProjectId =>
-        setState(current => ({ revision: current.revision + 1, reveal: revealProjectId ?? null })),
+        setState(current => ({
+          ...current,
+          revision: current.revision + 1,
+          reveal: revealProjectId ?? null,
+        })),
     }),
     [state]
   )

@@ -105,6 +105,27 @@ export const migrations: ReadonlyArray<Migration> = [
         yield* sql`ALTER TABLE connections ADD COLUMN tls_reject_unauthorized INTEGER`
       }),
   },
+  {
+    id: 7,
+    name: "create-activity-log",
+    up: sql =>
+      Effect.gen(function* () {
+        /* CLI commands append a row after mutating data so an already-running
+           TUI can refresh the affected view even when the target database is
+           not the config database. No foreign keys: activity is historical
+           and must survive deleting the connection it refers to. */
+        yield* sql`CREATE TABLE IF NOT EXISTS activity_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          kind TEXT NOT NULL,
+          action TEXT NOT NULL,
+          connection_id TEXT,
+          database_id TEXT,
+          detail TEXT,
+          created_at TEXT NOT NULL
+        )`
+        yield* sql`CREATE INDEX IF NOT EXISTS activity_log_id ON activity_log(id DESC)`
+      }),
+  },
 ]
 
 /**

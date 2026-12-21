@@ -13,6 +13,7 @@ import { ConnectionError, QueryError } from "@/drivers/types"
 import { resolveConnectionRef, ensureSqlEngine, type ConnectionTarget } from "../resolve"
 import type { CliInputService } from "../input"
 import { CliFailure } from "../errors"
+import { recordActivity } from "./activity"
 
 export interface SqlSession {
   readonly target: ConnectionTarget
@@ -41,6 +42,16 @@ const mapError = (error: unknown): CliFailure => {
   return new CliFailure({ code: "internal", message: String(error) })
 }
 
+/* Read-only SQL commands do not need to wake a live TUI view. */
+const SQL_ACTIVITY_COMMANDS: ReadonlySet<string> = new Set([
+  "query",
+  "rows insert",
+  "rows update",
+  "rows duplicate",
+  "rows delete",
+  "import",
+])
+
 export const withSqlTarget = <A, E>(
   ref: string,
   command: string,
@@ -62,6 +73,16 @@ export const withSqlTarget = <A, E>(
       primaryKey: table => inspector.getPrimaryKey(handle, table).pipe(Effect.mapError(mapError)),
       listTables: () => inspector.listTables(handle).pipe(Effect.mapError(mapError)),
     }).pipe(
+      Effect.tap(() =>
+        SQL_ACTIVITY_COMMANDS.has(command)
+          ? recordActivity(store, {
+              kind: "sql",
+              action: command,
+              connectionId: target.connection.id,
+              databaseId: target.database.id,
+            })
+          : Effect.void
+      ),
       Effect.onExit(exit =>
         manager.disconnect(target.connection.id).pipe(
           Effect.catchCause(() => Effect.void),

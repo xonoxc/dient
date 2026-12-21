@@ -5,10 +5,13 @@
  */
 export { ConfigStore, ConfigError } from "@/config/config-store"
 export type {
+  ActivityEntry,
+  ConfigChangeMarker,
   ConfigStoreService,
   CreateDatabaseInput,
   UpdateDatabaseInput,
   CreateConnectionInput,
   UpdateConnectionInput,
   QueryHistoryEntry,
+  RecordActivityInput,
 } from "@/config/config-store"
