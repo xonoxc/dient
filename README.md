@@ -32,10 +32,11 @@ the table, and the keyboard never leaves them.
 - **Pager, filter, search** — `Ctrl+f`/`Ctrl+b` page rows at a time, `/`
   filters the page, `n`/`N` walk the matches, and `]`/`[` sort by column.
 - **SQL console** — `Q` opens a multi-line buffer; `Ctrl+V` (or `p` when the
-  buffer is empty) pastes, `Ctrl+Enter` (or `Ctrl+J`/`Alt+Enter` in terminals
-  that do not report Ctrl+Enter) runs it and reuses the grid for the result.
-  Dient enables the Kitty keyboard protocol where available so `Esc` and
-  `Ctrl+Enter` arrive unambiguously. History is kept per connection.
+  buffer is empty) pastes, `Ctrl+Enter` runs it and reuses the grid for the
+  result. Dient automatically enables enhanced keyboard reporting in the
+  terminal at startup, so `Esc` and `Ctrl+Enter` arrive unambiguously with no
+  terminal configuration needed; `Ctrl+J`/`Alt+Enter` also run the query as a
+  fallback. History is kept per connection.
 - **Insert and duplicate** — `o` adds a row, `O` duplicates the current one,
   both through the same `$EDITOR` `column: value` form as edits.
 - **Export and import** — `:export csv|tsv|json|insert` writes the current rows;
