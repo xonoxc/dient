@@ -72,7 +72,7 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
         border
         borderStyle="rounded"
         borderColor={tone}
-        backgroundColor={c.bgElevated}
+        backgroundColor={c.bg}
         paddingX={2}
         flexDirection="row"
         alignItems="center"
