@@ -72,6 +72,7 @@ import { normalModeKey, resolveTypedChar } from "@/ui/text-entry"
 import { paneIndexForKey } from "@/ui/pane-keys"
 import { windowTail } from "@/ui/text-window"
 import { LoadingIndicator } from "@/ui/loading-indicator"
+import { AgentActivityBanner } from "@/explorer/agent-activity-banner"
 import { RabbitMqWorkspace } from "@/rabbitmq/rabbitmq-workspace"
 import { RedisStreamPanel, RedisTextPanel } from "@/redis/redis-views"
 import {
@@ -212,7 +213,7 @@ export function ExplorerScreen() {
      column header, the command bar, and the status bar; the page's bottom
      padding is absorbed by the flexible content box and costs no row. */
   const { height, width } = useTerminalDimensions()
-  const viewportRows = Math.max(1, height - DATA_PANE_CHROME_ROWS)
+  const viewportRows = Math.max(1, height - DATA_PANE_CHROME_ROWS - (explorer.agentActivity ? 1 : 0))
   /* Redis keys split into three render modes: the shared data table for
      collections and the keyspace, a wrapped text panel for strings/JSON, and a
      timeline for streams. */
@@ -2459,7 +2460,9 @@ export function ExplorerScreen() {
   })
 
   return (
-    <box flexGrow={1} flexDirection="row" gap={1}>
+    <box flexGrow={1} flexDirection="column">
+      {explorer.agentActivity ? <AgentActivityBanner activity={explorer.agentActivity} /> : null}
+      <box flexGrow={1} flexDirection="row" gap={1}>
       {sidebarVisible ? (
         <box
           width={SIDEBAR_WIDTH + 2}
@@ -2617,6 +2620,7 @@ export function ExplorerScreen() {
       {finderOpen ? (
         <FinderOverlay query={finderQuery} entries={finderMatches} cursor={finderCursor} loading={finderLoading} />
       ) : null}
+      </box>
     </box>
   )
 }

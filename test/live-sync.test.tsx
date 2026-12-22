@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import App from "@/app"
 import {
+  AGENT_QUERY_ACTION,
   AGENT_QUERY_KIND,
   AGENT_QUERY_STARTED_ACTION,
   encodeAgentQueryDetail,
@@ -75,6 +76,8 @@ describe("live TUI sync with the CLI", () => {
       const frame = await waitLong(
         setup,
         text =>
+          text.includes("AGENT QUERY DONE") &&
+          text.includes("1 row") &&
           text.includes("QUERY") &&
           text.includes("AGENT_NAME") &&
           text.includes("AGENT_MARKER") &&
@@ -82,6 +85,74 @@ describe("live TUI sync with the CLI", () => {
           text.includes("agent: query · 1 row — select name")
       )
       expect(frame).toContain("bob")
+    } finally {
+      setup.renderer.destroy()
+    }
+  })
+
+  test("a fast agent query still flashes the working banner before its result", async () => {
+    const configPath = freshConfigFile()
+    const services = await resolveTestServices(configPath)
+    const seeded = await seedProject(services.store, {
+      name: "demo",
+      database: "main",
+      engine: "sqlite",
+      filename: freshSqliteDataFile(),
+    })
+    const external = await resolveTestServices(configPath)
+    const setup = await renderApp(<App theme={makeTheme("dark")} services={services.services} />)
+    try {
+      await openUsers(setup)
+      const base = {
+        connectionId: seeded.connection.id,
+        databaseId: seeded.database.id,
+      }
+      await Effect.runPromise(
+        external.store.recordActivity({
+          ...base,
+          kind: AGENT_QUERY_KIND,
+          action: AGENT_QUERY_STARTED_ACTION,
+          detail: encodeAgentQueryDetail({
+            sql: "select 'fast-result' as fast_marker",
+            readOnly: true,
+            result: null,
+          }),
+        })
+      )
+      await Effect.runPromise(
+        external.store.recordActivity({
+          ...base,
+          kind: AGENT_QUERY_KIND,
+          action: AGENT_QUERY_ACTION,
+          detail: encodeAgentQueryDetail({
+            sql: "select 'fast-result' as fast_marker",
+            readOnly: true,
+            result: {
+              columns: [{ name: "fast_marker" }],
+              rows: [{ fast_marker: "fast-result" }],
+              rowCount: 1,
+              durationMs: 3,
+              historyRecorded: false,
+            },
+          }),
+        })
+      )
+      const running = await waitLong(
+        setup,
+        frame =>
+          frame.includes("AGENT WORKING") &&
+          frame.includes("fast_marker") &&
+          frame.includes("USERS")
+      )
+      expect(running).not.toContain("2 QUERY")
+      await waitLong(
+        setup,
+        frame =>
+          frame.includes("AGENT QUERY DONE") &&
+          frame.includes("2 QUERY") &&
+          frame.includes("fast-result") &&
+          !frame.includes("AGENT WORKING")
+      )
     } finally {
       setup.renderer.destroy()
     }
@@ -115,7 +186,11 @@ describe("live TUI sync with the CLI", () => {
       )
       const progress = await waitLong(
         setup,
-        frame => frame.includes("agent: running query") && frame.includes("slow-marker")
+        frame =>
+          frame.includes("AGENT WORKING") &&
+          frame.includes("running query") &&
+          frame.includes("agent: running query") &&
+          frame.includes("slow-marker")
       )
       expect(progress).toContain("USERS")
 
@@ -133,9 +208,12 @@ describe("live TUI sync with the CLI", () => {
       await waitLong(
         setup,
         frame =>
+          frame.includes("AGENT QUERY DONE") &&
+          frame.includes("1 row") &&
           frame.includes("QUERY") &&
           frame.includes("slow-result") &&
           frame.includes("agent: query · 1 row — select name") &&
+          !frame.includes("AGENT WORKING") &&
           !frame.includes("agent: running query")
       )
     } finally {
@@ -169,12 +247,13 @@ describe("live TUI sync with the CLI", () => {
       const frame = await waitLong(
         setup,
         text =>
+          text.includes("AGENT QUERY FAILED") &&
           text.includes("agent: query failed") &&
           text.includes("missing_table_live") &&
           text.includes("USERS") &&
           text.includes("alice")
       )
-      expect(frame).not.toContain("QUERY")
+      expect(frame).not.toContain("2 QUERY")
     } finally {
       setup.renderer.destroy()
     }
@@ -212,6 +291,7 @@ describe("live TUI sync with the CLI", () => {
       await waitLong(
         setup,
         frame =>
+          frame.includes("AGENT QUERY DONE") &&
           frame.includes("QUERY") &&
           frame.includes("AGENT_MARKER") &&
           frame.includes("cross-connection-live") &&
@@ -294,7 +374,14 @@ describe("live TUI sync with the CLI", () => {
         { configPath }
       )
       expect(cli.exitCode).toBe(0)
-      await waitLong(setup, frame => frame.includes("yara") && frame.includes("agent: query"))
+      await waitLong(
+        setup,
+        frame =>
+          frame.includes("yara") &&
+          frame.includes("AGENT QUERY DONE") &&
+          frame.includes("statement complete") &&
+          frame.includes("agent: query")
+      )
     } finally {
       setup.renderer.destroy()
     }

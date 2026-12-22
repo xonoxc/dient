@@ -8,7 +8,7 @@
  * Effect the service boundary), so hooks never block a render.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Effect, Result, Fiber, Option } from "effect"
+import { Duration, Effect, Result, Fiber, Option } from "effect"
 import { describeError } from "@/errors/describe"
 import { useConfigRevision, useDialog, useReadOnly, useServices, useToasts } from "@/app-context"
 import { useSidebar, type SidebarNode, type TablesByConnection } from "@/sidebar/use-sidebar"
@@ -56,6 +56,17 @@ export interface ActiveExplorer {
   readonly database: Database
 }
 
+/** Visible lifecycle of an agent CLI query in this TUI. The explorer renders
+    this as a persistent banner so the user sees the agent working, not just a
+    grid that changes when the result lands. */
+export interface AgentActivity {
+  readonly phase: "running" | "done" | "failed"
+  readonly sql: string
+  readonly readOnly: boolean
+  readonly rowCount?: number
+  readonly error?: string
+}
+
 export interface UseExplorerResult {
   readonly sidebar: ReturnType<typeof useSidebar>
   readonly focus: PanelFocus
@@ -83,6 +94,9 @@ export interface UseExplorerResult {
   readonly readOnly: boolean
   /** True while the grid shows an ad-hoc query result, not a table page. */
   readonly queryMode: boolean
+  /** Current (or recently finished) agent CLI query shown in the workspace
+      banner, or null when idle. */
+  readonly agentActivity: AgentActivity | null
   /** The active sort, if any; the grid header already draws its arrow. */
   readonly sort: SortState | null
   /** Row offset of the page currently loaded. */
@@ -154,6 +168,11 @@ export interface UseExplorerResult {
 }
 
 const PAGE_SIZE = 200
+/** Keep the running banner visible for a beat even when a fast query's start
+    and finish arrive in the same poll batch. */
+const AGENT_MIN_WORKING_MS = 500
+/** How long a completed/failed agent banner stays on screen. */
+const AGENT_RESULT_VISIBLE_MS = 10_000
 
 /**
  * Name the thing that failed to connect.
@@ -297,15 +316,27 @@ export const useExplorer = (): UseExplorerResult => {
   /* Persistent progress toast for an in-flight agent CLI query; dismissed or
      replaced when its result/failure activity arrives. */
   const agentQueryToast = useRef<number | null>(null)
+  /* Lifecycle banner shown in the main workspace while the agent runs a query
+     and briefly after it finishes. Refs mirror it because the external-sync
+     effect inspects the live phase across poll batches. */
+  const [agentActivity, setAgentActivity] = useState<AgentActivity | null>(null)
+  const agentActivityRef = useRef<AgentActivity | null>(null)
+  const agentRunningSince = useRef<number | null>(null)
+  const agentBannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { dismiss: dismissToast } = toasts
   /* Leaving the explorer (e.g. opening settings) must not strand a persistent
-     progress toast when the result arrives while this hook is unmounted. */
+     progress toast or leave a banner timer behind. */
   useEffect(
     () => () => {
       const id = agentQueryToast.current
-      if (id === null) return
-      agentQueryToast.current = null
-      dismissToast(id)
+      if (id !== null) {
+        agentQueryToast.current = null
+        dismissToast(id)
+      }
+      if (agentBannerTimer.current !== null) {
+        clearTimeout(agentBannerTimer.current)
+        agentBannerTimer.current = null
+      }
     },
     [dismissToast]
   )
@@ -689,12 +720,70 @@ export const useExplorer = (): UseExplorerResult => {
     toasts.dismiss(id)
   }
 
-  const showAgentQueryStarted = (sql: string): void => {
+  const clearAgentBannerTimer = (): void => {
+    if (agentBannerTimer.current === null) return
+    clearTimeout(agentBannerTimer.current)
+    agentBannerTimer.current = null
+  }
+
+  const setAgentActivityState = (next: AgentActivity | null, autoHideMs = 0): void => {
+    clearAgentBannerTimer()
+    agentActivityRef.current = next
+    setAgentActivity(next)
+    if (next !== null && autoHideMs > 0) {
+      agentBannerTimer.current = setTimeout(() => {
+        agentBannerTimer.current = null
+        if (agentActivityRef.current === next) {
+          agentActivityRef.current = null
+          setAgentActivity(null)
+        }
+      }, autoHideMs)
+    }
+  }
+
+  const showAgentQueryStarted = (sql: string, readOnly: boolean): void => {
     clearAgentQueryToast()
+    const previous = agentActivityRef.current
+    if (previous?.phase !== "running" || previous.sql !== sql) {
+      agentRunningSince.current = Date.now()
+    }
+    setAgentActivityState({ phase: "running", sql, readOnly })
     agentQueryToast.current = toasts.push(
       "info",
       `agent: running query — ${previewAgentQuerySql(sql, 56)}`,
       0
+    )
+  }
+
+  const showAgentQueryFinished = (sql: string, readOnly: boolean, rowCount?: number): void => {
+    agentRunningSince.current = null
+    setAgentActivityState(
+      {
+        phase: "done",
+        sql,
+        readOnly,
+        ...(rowCount !== undefined ? { rowCount } : {}),
+      },
+      AGENT_RESULT_VISIBLE_MS
+    )
+  }
+
+  const showAgentQueryFailed = (query: AgentQueryDetail): void => {
+    clearAgentQueryToast()
+    agentRunningSince.current = null
+    setAgentActivityState(
+      {
+        phase: "failed",
+        sql: query.sql,
+        readOnly: query.readOnly,
+        ...(query.error !== undefined ? { error: query.error } : {}),
+      },
+      AGENT_RESULT_VISIBLE_MS
+    )
+    toasts.push(
+      "error",
+      `agent: query failed — ${previewAgentQuerySql(query.sql, 48)}: ${query.error ?? "query failed"}`,
+      6000
     )
   }
 
@@ -704,6 +793,7 @@ export const useExplorer = (): UseExplorerResult => {
     const result = query.result
     if (!query.readOnly || result === null) return false
     clearAgentQueryToast()
+    showAgentQueryFinished(query.sql, true, result.rowCount)
     const fiber = runningFiber.current
     runningFiber.current = null
     if (fiber) Effect.runFork(Fiber.interrupt(fiber))
@@ -1358,16 +1448,17 @@ export const useExplorer = (): UseExplorerResult => {
     if (externalRevision === 0 || externalRevision === lastExternalRevision.current) return
     lastExternalRevision.current = externalRevision
     /* Agent queries arrive as a lifecycle: `query.started` (show a persistent
-       progress indicator), then `query` with the result or `query.failed`.
-       The start is useful for slow statements; for fast ones both entries land
-       in one poll batch and the finished/error toast names the statement. */
-    let latestQueryEvent: {
+       running banner/toast), then `query` with the result or `query.failed`.
+       The start is useful for slow statements; for fast ones both entries can
+       land in one poll batch, so we still paint the running banner for a beat
+       before applying the outcome. */
+    type QueryEvent = {
       readonly action: string
       readonly connectionId: ConnectionId | null
       readonly query: AgentQueryDetail
-    } | null = null
-    for (let i = externalActivities.length - 1; i >= 0; i--) {
-      const activity = externalActivities[i]!
+    }
+    const queryEvents: QueryEvent[] = []
+    for (const activity of externalActivities) {
       if (activity.kind !== AGENT_QUERY_KIND) continue
       if (
         activity.action !== AGENT_QUERY_ACTION &&
@@ -1378,12 +1469,33 @@ export const useExplorer = (): UseExplorerResult => {
       }
       const query = decodeAgentQueryDetail(activity.detail)
       if (!query) continue
-      latestQueryEvent = {
+      queryEvents.push({
         action: activity.action,
         connectionId: activity.connectionId,
         query,
+      })
+    }
+    const latestQueryEvent = queryEvents[queryEvents.length - 1] ?? null
+    let terminalDelayMs = 0
+    if (latestQueryEvent && latestQueryEvent.action !== AGENT_QUERY_STARTED_ACTION) {
+      const matchingStarted = queryEvents
+        .filter(
+          event =>
+            event.action === AGENT_QUERY_STARTED_ACTION &&
+            event.connectionId === latestQueryEvent.connectionId &&
+            event.query.sql === latestQueryEvent.query.sql
+        )
+        .at(-1)
+      const running = agentActivityRef.current
+      const liveRunning =
+        running?.phase === "running" && running.sql === latestQueryEvent.query.sql
+      if (matchingStarted && !liveRunning) {
+        showAgentQueryStarted(matchingStarted.query.sql, matchingStarted.query.readOnly)
       }
-      break
+      if (matchingStarted || liveRunning) {
+        const since = agentRunningSince.current ?? Date.now()
+        terminalDelayMs = Math.max(0, AGENT_MIN_WORKING_MS - (Date.now() - since))
+      }
     }
     /* A read-only CLI query carries its own result. If it targeted another
        connection, switch to that connection and apply the result once the
@@ -1392,18 +1504,35 @@ export const useExplorer = (): UseExplorerResult => {
     if (latestQueryEvent) {
       const { action, connectionId, query } = latestQueryEvent
       if (action === AGENT_QUERY_STARTED_ACTION) {
-        showAgentQueryStarted(query.sql)
+        showAgentQueryStarted(query.sql, query.readOnly)
       } else if (action === AGENT_QUERY_FAILED_ACTION) {
-        clearAgentQueryToast()
-        toasts.push(
-          "error",
-          `agent: query failed — ${previewAgentQuerySql(query.sql, 48)}: ${query.error ?? "query failed"}`,
-          6000
-        )
+        const reportFailure = (): void => showAgentQueryFailed(query)
+        if (terminalDelayMs > 0) {
+          Effect.runFork(
+            Effect.sleep(Duration.millis(terminalDelayMs)).pipe(
+              Effect.andThen(Effect.sync(reportFailure))
+            )
+          )
+        } else {
+          reportFailure()
+        }
+      } else if (query.readOnly && query.result && connectionId) {
+        agentQuery = { connectionId, query }
       } else {
-        clearAgentQueryToast()
-        if (query.readOnly && query.result && connectionId) {
-          agentQuery = { connectionId, query }
+        /* Write query (or a statement without an inline result): finish the
+           progress notice and let the refresh paths below reload data. */
+        const finish = (): void => {
+          clearAgentQueryToast()
+          showAgentQueryFinished(query.sql, query.readOnly)
+        }
+        if (terminalDelayMs > 0) {
+          Effect.runFork(
+            Effect.sleep(Duration.millis(terminalDelayMs)).pipe(
+              Effect.andThen(Effect.sync(finish))
+            )
+          )
+        } else {
+          finish()
         }
       }
     }
@@ -1413,6 +1542,7 @@ export const useExplorer = (): UseExplorerResult => {
       const token = ++externalSyncToken.current
       Effect.runFork(
         Effect.gen(function* () {
+          if (terminalDelayMs > 0) yield* Effect.sleep(Duration.millis(terminalDelayMs))
           const found = yield* configStore.findConnection(wanted.connectionId).pipe(
             Effect.map(value => value as { readonly connection: Connection; readonly database: Database }),
             Effect.orElseSucceed(() => null)
@@ -1445,6 +1575,7 @@ export const useExplorer = (): UseExplorerResult => {
     const snapshot = { tableName, resultKind, offset: offsetRef.current }
 
     const program = Effect.gen(function* () {
+      if (terminalDelayMs > 0) yield* Effect.sleep(Duration.millis(terminalDelayMs))
       const found = yield* configStore.findConnection(target.id).pipe(
         Effect.map(value => value as { readonly connection: Connection; readonly database: Database }),
         Effect.orElseSucceed(() => null)
@@ -1958,6 +2089,7 @@ export const useExplorer = (): UseExplorerResult => {
       lastQueryMs,
       readOnly,
       queryMode: resultKind === "query",
+      agentActivity,
       sort: table.sort,
       offset,
       pageSize,
@@ -2014,6 +2146,7 @@ export const useExplorer = (): UseExplorerResult => {
       lastQueryMs,
       readOnly,
       resultKind,
+      agentActivity,
       table.sort,
       activeColumn,
       setActiveColumn,
