@@ -123,15 +123,15 @@ Shared precondition: the connection's engine must be SQL (`postgres`, `mysql`, `
 - Timeout comes from the connection's `queryTimeoutMs`; there is no global `--timeout`. Timeout is `timeout` (exit 6).
 - Response: `columns` (name/type), `rows` (JSON-safe), `rowCount`, `durationMs`, `historyRecorded`. Query errors are `query` (exit 6).
 - Live TUI mirror: `query` records its lifecycle in the config activity feed. A
-  running statement shows an animated `AGENT WORKING` banner across the top of
-  the explorer (plus an `agent: running query — <sql>` toast) in any TUI sharing
-  that store and remains visible briefly even for fast queries; the finished
-  banner/toast name the statement and row count (`AGENT QUERY DONE`,
-  `agent: query · N rows — <sql>`), and failures show `AGENT QUERY FAILED` /
-  `agent: query failed`. Read-only results appear in the query grid
-  live—switching to the target connection when needed—without terminal
-  keystrokes or tmux automation. Write statements refresh the open view with an
-  `agent: query` toast and a done banner.
+  running statement shows a compact centered floating pill at the top of the
+  explorer (`Agent querying` with a spinner, plus an
+  `agent: running query — <sql>` toast) in any TUI sharing that store and stays
+  visible briefly even for fast queries; the finished pill/toast name the
+  statement and row count (`Agent query`, `agent: query · N rows — <sql>`), and
+  failures show `Agent query failed` / `agent: query failed`. Read-only results
+  appear in the query grid live—switching to the target connection when
+  needed—without terminal keystrokes or tmux automation. Write statements
+  refresh the open view with an `agent: query` toast and the done pill.
 
 ### rows (6)
 - `dient rows list <ref> <table> [--limit <n, default 200, max 1000>] [--offset <n>] [--sort <column>:asc|desc] [--filter <substring>]` — client-side sort/filter after a page; response includes `columns`, `rows`, `total`, `limit`, `offset`, `sort`, `filter`.

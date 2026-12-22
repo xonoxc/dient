@@ -171,8 +171,8 @@ const PAGE_SIZE = 200
 /** Keep the running banner visible for a beat even when a fast query's start
     and finish arrive in the same poll batch. */
 const AGENT_MIN_WORKING_MS = 500
-/** How long a completed/failed agent banner stays on screen. */
-const AGENT_RESULT_VISIBLE_MS = 10_000
+/** How long the completed/failed agent island stays on screen. */
+const AGENT_RESULT_VISIBLE_MS = 6_000
 
 /**
  * Name the thing that failed to connect.

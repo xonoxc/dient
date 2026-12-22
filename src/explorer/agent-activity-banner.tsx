@@ -1,8 +1,8 @@
 /**
- * Persistent workspace banner for agent CLI query activity. It sits above the
- * explorer panes (not in the transient bottom toast row) so an end user
- * watching the TUI unmistakably sees the agent working before the grid changes,
- * and still sees a short-lived completion/failure summary afterwards.
+ * Floating "dynamic island" for agent CLI query activity. It is absolutely
+ * positioned at the top center of the explorer and is only one row tall, so it
+ * appears as a compact pill over the pane border while the agent works without
+ * shifting the grid or obscuring its rows.
  */
 import { useEffect, useState } from "react"
 import { useTerminalDimensions } from "@opentui/react"
@@ -10,10 +10,16 @@ import { useTheme } from "@/theme-context"
 import { previewAgentQuerySql } from "@/query/agent-query"
 import type { AgentActivity } from "@/explorer/use-explorer"
 
-const FRAMES = ["◐", "◓", "◑", "◒"] as const
+/** A smooth braille spinner that stays one cell wide in every terminal font. */
+const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
+/** Horizontal padding (2 cells each side) inside the pill. */
+const PILL_PADDING = 4
+/** Keep the island compact instead of stretching into a full-width bar. */
+const MAX_PILL_WIDTH = 68
+/** Leave breathing room on both sides of the centered pill. */
+const SCREEN_MARGIN = 8
 
-/** Fit the detail after the colored icon/label prefix, cutting from the right
-    so the status ("running query", row count) always stays readable. */
+/** Fit the detail after the colored status prefix, cutting from the right. */
 const fit = (text: string, room: number): string => {
   if (room <= 0) return ""
   if (text.length <= room) return text
@@ -29,49 +35,57 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
 
   useEffect(() => {
     if (!running) return undefined
-    const timer = setInterval(() => setFrame(current => (current + 1) % FRAMES.length), 110)
+    const timer = setInterval(() => setFrame(current => (current + 1) % FRAMES.length), 100)
     return () => clearInterval(timer)
   }, [running])
 
-  const tone = activity.phase === "failed" ? c.error : activity.phase === "done" ? c.success : c.warning
-  const icon = running ? FRAMES[frame]! : activity.phase === "done" ? "✓" : "✗"
+  const tone = activity.phase === "failed" ? c.error : activity.phase === "done" ? c.success : c.accent
+  const icon = running ? FRAMES[frame]! : "●"
   const label =
     activity.phase === "running"
-      ? "AGENT WORKING"
+      ? "Agent querying"
       : activity.phase === "done"
-        ? "AGENT QUERY DONE"
-        : "AGENT QUERY FAILED"
+        ? "Agent query"
+        : "Agent query failed"
 
-  const sql = previewAgentQuerySql(activity.sql, 240)
-  const rowText =
-    activity.rowCount !== undefined
-      ? `${activity.rowCount} ${activity.rowCount === 1 ? "row" : "rows"}`
-      : activity.phase === "done"
-        ? "statement complete"
-        : ""
+  const sql = previewAgentQuerySql(activity.sql, 56)
   const detail =
     activity.phase === "running"
-      ? `running query · ${sql}`
+      ? sql
       : activity.phase === "done"
-        ? `${rowText} · ${sql}`
-        : `failed · ${sql}: ${activity.error ?? "query failed"}`
+        ? `${activity.rowCount !== undefined ? `${activity.rowCount} ${activity.rowCount === 1 ? "row" : "rows"}` : "statement complete"} · ${sql}`
+        : `${sql} · ${activity.error ?? "query failed"}`
 
-  const prefix = `${icon} ${label}  `
-  /* Page padding (2) plus this row's padding (2) are outside the text cells. */
-  const room = Math.max(0, width - 4 - prefix.length)
+  const prefix = `${icon} ${label}`
+  const separator = detail ? " · " : ""
+  const maxPillWidth = Math.max(prefix.length + PILL_PADDING, Math.min(MAX_PILL_WIDTH, width - SCREEN_MARGIN))
+  const maxContent = maxPillWidth - PILL_PADDING
+  const shownDetail = fit(detail, maxContent - prefix.length - separator.length)
+  const contentWidth = prefix.length + (shownDetail ? separator.length + shownDetail.length : 0)
+  const panelWidth = contentWidth + PILL_PADDING
 
   return (
     <box
+      position="absolute"
+      top={-1}
+      left={0}
+      right={0}
       height={1}
-      width="100%"
-      flexDirection="row"
+      flexDirection="column"
       alignItems="center"
-      paddingX={1}
-      backgroundColor={c.bgElevated}
-      overflow="hidden"
     >
-      <text fg={tone}>{prefix}</text>
-      <text fg={c.text}>{fit(detail, room)}</text>
+      <box
+        height={1}
+        width={panelWidth}
+        backgroundColor={c.bgElevated}
+        paddingX={2}
+        flexDirection="row"
+        alignItems="center"
+        overflow="hidden"
+      >
+        <text fg={tone}>{prefix}</text>
+        {shownDetail ? <text fg={c.textMuted}>{`${separator}${shownDetail}`}</text> : null}
+      </box>
     </box>
   )
 }
