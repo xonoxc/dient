@@ -124,11 +124,11 @@ Shared precondition: the connection's engine must be SQL (`postgres`, `mysql`, `
 - Response: `columns` (name/type), `rows` (JSON-safe), `rowCount`, `durationMs`, `historyRecorded`. Query errors are `query` (exit 6).
 - Live TUI mirror: `query` records its lifecycle in the config activity feed. A
   running statement shows a compact outlined centered floating pill at the top of the
-  explorer (`Agent querying` with a spinner, plus an
+  explorer (`Agent working` with a spinner, plus an
   `agent: running query — <sql>` toast) in any TUI sharing that store and stays
   visible briefly even for fast queries; the finished pill/toast name the
-  statement and row count (`Agent query`, `agent: query · N rows — <sql>`), and
-  failures show `Agent query failed` / `agent: query failed`. Read-only results
+  statement and row count (`Agent done`, `agent: query · N rows — <sql>`), and
+  failures show `Agent failed` / `agent: query failed`. Read-only results
   appear in the query grid live—switching to the target connection when
   needed—without terminal keystrokes or tmux automation. Write statements
   refresh the open view with an `agent: query` toast and the done pill.

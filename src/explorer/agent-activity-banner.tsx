@@ -1,25 +1,20 @@
 /**
- * Floating "dynamic island" for agent CLI query activity. It is absolutely
- * positioned at the top center of the explorer and is only one row tall, so it
- * appears as a compact pill over the pane border while the agent works without
- * shifting the grid or obscuring its rows.
+ * Floating "dynamic island" for agent CLI query activity. It is a compact,
+ * outlined capsule centered at the top of the explorer. Only the status (and
+ * result count) live here; the full statement stays in the bottom toast and
+ * the query grid, so the island never stretches into a wide bar.
  */
 import { useEffect, useState } from "react"
 import { useTerminalDimensions } from "@opentui/react"
 import { useTheme } from "@/theme-context"
-import { previewAgentQuerySql } from "@/query/agent-query"
 import type { AgentActivity } from "@/explorer/use-explorer"
 
 /** A smooth braille spinner that stays one cell wide in every terminal font. */
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
 /** Border (2 cells) plus horizontal padding (2 cells each side) inside the pill. */
-const PILL_PADDING = 6
-/** Keep the island compact instead of stretching into a full-width bar. */
-const MAX_PILL_WIDTH = 68
-/** Leave breathing room on both sides of the centered pill. */
-const SCREEN_MARGIN = 8
+const PILL_CHROME = 6
 
-/** Fit the detail after the colored status prefix, cutting from the right. */
+/** Fit the label into the terminal when it is impossibly narrow. */
 const fit = (text: string, room: number): string => {
   if (room <= 0) return ""
   if (text.length <= room) return text
@@ -43,26 +38,23 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
   const icon = running ? FRAMES[frame]! : "●"
   const label =
     activity.phase === "running"
-      ? "Agent querying"
+      ? "Agent working"
       : activity.phase === "done"
-        ? "Agent query"
-        : "Agent query failed"
+        ? "Agent done"
+        : "Agent failed"
 
-  const sql = previewAgentQuerySql(activity.sql, 56)
   const detail =
-    activity.phase === "running"
-      ? sql
-      : activity.phase === "done"
-        ? `${activity.rowCount !== undefined ? `${activity.rowCount} ${activity.rowCount === 1 ? "row" : "rows"}` : "statement complete"} · ${sql}`
-        : `${sql} · ${activity.error ?? "query failed"}`
-
+    activity.phase === "done"
+      ? activity.rowCount !== undefined
+        ? `${activity.rowCount} ${activity.rowCount === 1 ? "row" : "rows"}`
+        : "complete"
+      : ""
   const prefix = `${icon} ${label}`
   const separator = detail ? " · " : ""
-  const maxPillWidth = Math.max(prefix.length + PILL_PADDING, Math.min(MAX_PILL_WIDTH, width - SCREEN_MARGIN))
-  const maxContent = maxPillWidth - PILL_PADDING
+  const maxContent = Math.max(prefix.length, width - 2 - PILL_CHROME)
   const shownDetail = fit(detail, maxContent - prefix.length - separator.length)
   const contentWidth = prefix.length + (shownDetail ? separator.length + shownDetail.length : 0)
-  const panelWidth = contentWidth + PILL_PADDING
+  const panelWidth = contentWidth + PILL_CHROME
 
   return (
     <box

@@ -76,7 +76,7 @@ describe("live TUI sync with the CLI", () => {
       const frame = await waitLong(
         setup,
         text =>
-          text.includes("Agent query") &&
+          text.includes("Agent done") &&
           text.includes("1 row") &&
           text.includes("query 1 row") &&
           text.includes("AGENT_NAME") &&
@@ -140,7 +140,7 @@ describe("live TUI sync with the CLI", () => {
       const running = await waitLong(
         setup,
         frame =>
-          frame.includes("Agent querying") &&
+          frame.includes("Agent working") &&
           frame.includes("fast_marker") &&
           frame.includes("users 3 rows")
       )
@@ -148,10 +148,10 @@ describe("live TUI sync with the CLI", () => {
       await waitLong(
         setup,
         frame =>
-          frame.includes("Agent query") &&
+          frame.includes("Agent done") &&
           frame.includes("query 1 row") &&
           frame.includes("fast-result") &&
-          !frame.includes("Agent querying")
+          !frame.includes("Agent working")
       )
     } finally {
       setup.renderer.destroy()
@@ -187,7 +187,7 @@ describe("live TUI sync with the CLI", () => {
       const progress = await waitLong(
         setup,
         frame =>
-          frame.includes("Agent querying") &&
+          frame.includes("Agent working") &&
           frame.includes("agent: running query") &&
           frame.includes("slow-marker")
       )
@@ -207,12 +207,12 @@ describe("live TUI sync with the CLI", () => {
       await waitLong(
         setup,
         frame =>
-          frame.includes("Agent query") &&
+          frame.includes("Agent done") &&
           frame.includes("1 row") &&
           frame.includes("query 1 row") &&
           frame.includes("slow-result") &&
           frame.includes("agent: query · 1 row — select name") &&
-          !frame.includes("Agent querying") &&
+          !frame.includes("Agent working") &&
           !frame.includes("agent: running query")
       )
     } finally {
@@ -246,7 +246,7 @@ describe("live TUI sync with the CLI", () => {
       const frame = await waitLong(
         setup,
         text =>
-          text.includes("Agent query failed") &&
+          text.includes("Agent failed") &&
           text.includes("agent: query failed") &&
           text.includes("missing_table_live") &&
           text.includes("users 3 rows") &&
@@ -290,7 +290,7 @@ describe("live TUI sync with the CLI", () => {
       await waitLong(
         setup,
         frame =>
-          frame.includes("Agent query") &&
+          frame.includes("Agent done") &&
           frame.includes("query 1 row") &&
           frame.includes("AGENT_MARKER") &&
           frame.includes("cross-connection-live") &&
@@ -377,8 +377,8 @@ describe("live TUI sync with the CLI", () => {
         setup,
         frame =>
           frame.includes("yara") &&
-          frame.includes("Agent query") &&
-          frame.includes("statement complete") &&
+          frame.includes("Agent done") &&
+          frame.includes("complete") &&
           frame.includes("agent: query")
       )
     } finally {
