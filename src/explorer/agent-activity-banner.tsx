@@ -12,8 +12,8 @@ import type { AgentActivity } from "@/explorer/use-explorer"
 
 /** A smooth braille spinner that stays one cell wide in every terminal font. */
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
-/** Horizontal padding (2 cells each side) inside the pill. */
-const PILL_PADDING = 4
+/** Border (2 cells) plus horizontal padding (2 cells each side) inside the pill. */
+const PILL_PADDING = 6
 /** Keep the island compact instead of stretching into a full-width bar. */
 const MAX_PILL_WIDTH = 68
 /** Leave breathing room on both sides of the centered pill. */
@@ -70,13 +70,16 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
       top={-1}
       left={0}
       right={0}
-      height={1}
+      height={3}
       flexDirection="column"
       alignItems="center"
     >
       <box
-        height={1}
+        height={3}
         width={panelWidth}
+        border
+        borderStyle="rounded"
+        borderColor={tone}
         backgroundColor={c.bgElevated}
         paddingX={2}
         flexDirection="row"

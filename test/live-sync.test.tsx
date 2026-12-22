@@ -78,7 +78,7 @@ describe("live TUI sync with the CLI", () => {
         text =>
           text.includes("Agent query") &&
           text.includes("1 row") &&
-          text.includes("QUERY") &&
+          text.includes("query 1 row") &&
           text.includes("AGENT_NAME") &&
           text.includes("AGENT_MARKER") &&
           text.includes("query-live-value") &&
@@ -142,14 +142,14 @@ describe("live TUI sync with the CLI", () => {
         frame =>
           frame.includes("Agent querying") &&
           frame.includes("fast_marker") &&
-          frame.includes("USERS")
+          frame.includes("users 3 rows")
       )
-      expect(running).not.toContain("2 QUERY")
+      expect(running).not.toContain("query 1 row")
       await waitLong(
         setup,
         frame =>
           frame.includes("Agent query") &&
-          frame.includes("2 QUERY") &&
+          frame.includes("query 1 row") &&
           frame.includes("fast-result") &&
           !frame.includes("Agent querying")
       )
@@ -191,7 +191,7 @@ describe("live TUI sync with the CLI", () => {
           frame.includes("agent: running query") &&
           frame.includes("slow-marker")
       )
-      expect(progress).toContain("USERS")
+      expect(progress).toContain("alice")
 
       const cli = await runCliForTest(
         [
@@ -209,7 +209,7 @@ describe("live TUI sync with the CLI", () => {
         frame =>
           frame.includes("Agent query") &&
           frame.includes("1 row") &&
-          frame.includes("QUERY") &&
+          frame.includes("query 1 row") &&
           frame.includes("slow-result") &&
           frame.includes("agent: query · 1 row — select name") &&
           !frame.includes("Agent querying") &&
@@ -249,10 +249,10 @@ describe("live TUI sync with the CLI", () => {
           text.includes("Agent query failed") &&
           text.includes("agent: query failed") &&
           text.includes("missing_table_live") &&
-          text.includes("USERS") &&
+          text.includes("users 3 rows") &&
           text.includes("alice")
       )
-      expect(frame).not.toContain("2 QUERY")
+      expect(frame).not.toContain("query 1 row")
     } finally {
       setup.renderer.destroy()
     }
@@ -291,7 +291,7 @@ describe("live TUI sync with the CLI", () => {
         setup,
         frame =>
           frame.includes("Agent query") &&
-          frame.includes("QUERY") &&
+          frame.includes("query 1 row") &&
           frame.includes("AGENT_MARKER") &&
           frame.includes("cross-connection-live") &&
           frame.includes("agent: query")

@@ -48,8 +48,8 @@ the table, and the keyboard never leaves them.
   deletes, imports, and non-SELECT console statements.
 - **Live agent CLI mirror** — the headless `dient` CLI shares the config store
   with a running TUI. Config edits and data mutations refresh its open views
-  and show an `agent: …` toast. An in-flight `dient query` floats a compact
-  centered "dynamic island" pill over the top of the explorer (`Agent querying`
+  and show an `agent: …` toast. An in-flight `dient query` floats a compact,
+  outlined centered "dynamic island" pill over the top of the explorer (`Agent querying`
   with a spinner, plus a persistent `agent: running query — <sql>` toast)
   before the grid changes; even fast queries keep it visible briefly.
   Completion/failure briefly shows `Agent query` / `Agent query failed` in the

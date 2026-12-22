@@ -123,7 +123,7 @@ Shared precondition: the connection's engine must be SQL (`postgres`, `mysql`, `
 - Timeout comes from the connection's `queryTimeoutMs`; there is no global `--timeout`. Timeout is `timeout` (exit 6).
 - Response: `columns` (name/type), `rows` (JSON-safe), `rowCount`, `durationMs`, `historyRecorded`. Query errors are `query` (exit 6).
 - Live TUI mirror: `query` records its lifecycle in the config activity feed. A
-  running statement shows a compact centered floating pill at the top of the
+  running statement shows a compact outlined centered floating pill at the top of the
   explorer (`Agent querying` with a spinner, plus an
   `agent: running query — <sql>` toast) in any TUI sharing that store and stays
   visible briefly even for fast queries; the finished pill/toast name the
