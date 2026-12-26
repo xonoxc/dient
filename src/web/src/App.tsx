@@ -446,7 +446,7 @@ function Showcase() {
               />
               <noscript>
                 <img
-                  className="block h-auto w-full"
+                className="block h-auto w-full rounded border border-line"
                   src="/dient_latest.png"
                   alt="The dient terminal interface: a project tree on the left, the audit log data grid in the middle, and a status bar along the bottom."
                   width={1912}
