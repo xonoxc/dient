@@ -448,7 +448,6 @@ function Showcase() {
 
         <div className="relative p-6 max-phone:p-4">
           <div className="flex items-center justify-center gap-6 max-w-xl mx-auto">
-            <div className="w-10 h-24 rounded border border-line bg-panel/20" aria-hidden="true" />
             <div className="flex gap-3 rounded-xl border border-line bg-panel/15 p-1">
               {(["human", "clanker"] as const).map(t => (
                 <button
@@ -466,7 +465,6 @@ function Showcase() {
                 </button>
               ))}
             </div>
-            <div className="w-10 h-24 rounded border border-line bg-panel/20" aria-hidden="true" />
           </div>
           <figure className="relative m-0 mt-8">
             <div className="relative overflow-hidden rounded outline outline-pink-50/10 border-line bg-[#12181d] p-2">
