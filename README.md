@@ -1,4 +1,4 @@
-# dient
+# ![dient logo](src/web/public/logo.svg) dient
 
 <p align="center">
   <strong>A terminal database client for MySQL, PostgreSQL, SQLite and Redis — with Vim-style keys.</strong>
