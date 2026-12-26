@@ -11,6 +11,13 @@ import { Effect } from "effect"
 import { useServices } from "@/app-context"
 import type { AppCommandRecord } from "@/config"
 import {
+  AGENT_ACTION_DONE,
+  AGENT_ACTION_FAILED,
+  AGENT_ACTION_KIND,
+  AGENT_ACTION_STARTED,
+  encodeAgentActionDetail,
+} from "@/query/agent-action"
+import {
   APP_ACTION_ACK_DELAY_MS,
   APP_COMMAND_POLL_MS,
   APP_SESSION_HEARTBEAT_MS,
@@ -122,6 +129,32 @@ export function AppControlProvider({ children }: { readonly children?: ReactNode
     let lastJson = ""
     let lastPublishedAt = 0
 
+    /** Publish an activity entry so the explorer's agent island shows that an
+        agent is operating the app. Best-effort: a failed log write must never
+        fail the command itself. */
+    const recordAction = async (
+      action: string,
+      phase: "started" | "done" | "failed",
+      error?: string
+    ): Promise<void> => {
+      try {
+        await Effect.runPromise(
+          configStore.recordActivity({
+            kind: AGENT_ACTION_KIND,
+            action:
+              phase === "started"
+                ? AGENT_ACTION_STARTED
+                : phase === "done"
+                  ? AGENT_ACTION_DONE
+                  : AGENT_ACTION_FAILED,
+            detail: encodeAgentActionDetail({ action, ...(error ? { error } : {}) }),
+          })
+        )
+      } catch {
+        /* Ignore activity log failures; the command result is the contract. */
+      }
+    }
+
     const buildSnapshot = (): Record<string, unknown> => {
         return composeAppSnapshot({
         sessionId,
@@ -166,18 +199,23 @@ export function AppControlProvider({ children }: { readonly children?: ReactNode
     const runCommand = async (command: AppCommandRecord): Promise<void> => {
       const found = registry.findAction(command.action)
       if (!found) {
+        await recordAction(command.action, "failed", `unknown action: ${command.action}`)
         await complete(command, { status: "failed", error: `unknown action: ${command.action}` })
         return
       }
+      await recordAction(command.action, "started")
       try {
         const args: AppActionArgs = command.args
         const result = await Promise.resolve(found.action.run(args))
         /* Let React commit the new snapshot before acknowledging. */
         await new Promise(resolve => setTimeout(resolve, APP_ACTION_ACK_DELAY_MS))
         await publish(true)
+        await recordAction(command.action, "done")
         await complete(command, { status: "done", result: serializeResult(result) })
       } catch (cause) {
-        await complete(command, { status: "failed", error: errorMessage(cause) })
+        const error = errorMessage(cause)
+        await recordAction(command.action, "failed", error)
+        await complete(command, { status: "failed", error })
       }
     }
 

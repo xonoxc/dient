@@ -19,6 +19,13 @@ import type { TableInfo } from "@/inspector/types"
 import { cleanIdentifier } from "@/query/identifier"
 import { isReadOnlySql } from "@/query/console"
 import {
+  AGENT_ACTION_DONE,
+  AGENT_ACTION_FAILED,
+  AGENT_ACTION_KIND,
+  AGENT_ACTION_STARTED,
+  decodeAgentActionDetail,
+} from "@/query/agent-action"
+import {
   AGENT_QUERY_ACTION,
   AGENT_QUERY_FAILED_ACTION,
   AGENT_QUERY_KIND,
@@ -56,13 +63,15 @@ export interface ActiveExplorer {
   readonly database: Database
 }
 
-/** Visible lifecycle of an agent CLI query in this TUI. The explorer renders
-    this as a persistent banner so the user sees the agent working, not just a
-    grid that changes when the result lands. */
+/** Visible lifecycle of an agent CLI query or app-control action in this TUI.
+ * The explorer renders this as a persistent banner so the user sees the agent
+ * working, not just a grid that changes when the result lands. `action` is set
+ * for app-control commands, which have no SQL statement to show. */
 export interface AgentActivity {
   readonly phase: "running" | "done" | "failed"
   readonly sql: string
   readonly readOnly: boolean
+  readonly action?: string
   readonly rowCount?: number
   readonly error?: string
 }
@@ -173,6 +182,8 @@ const PAGE_SIZE = 200
 const AGENT_MIN_WORKING_MS = 500
 /** How long the completed/failed agent island stays on screen. */
 const AGENT_RESULT_VISIBLE_MS = 6_000
+/** How long an app-control action's done/failed island stays on screen. */
+const AGENT_ACTION_RESULT_VISIBLE_MS = 1_500
 
 /**
  * Name the thing that failed to connect.
@@ -323,6 +334,8 @@ export const useExplorer = (): UseExplorerResult => {
   const agentActivityRef = useRef<AgentActivity | null>(null)
   const agentRunningSince = useRef<number | null>(null)
   const agentBannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const agentActionTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const agentActionSince = useRef<number | null>(null)
   const { dismiss: dismissToast } = toasts
   /* Leaving the explorer (e.g. opening settings) must not strand a persistent
      progress toast or leave a banner timer behind. */
@@ -336,6 +349,10 @@ export const useExplorer = (): UseExplorerResult => {
       if (agentBannerTimer.current !== null) {
         clearTimeout(agentBannerTimer.current)
         agentBannerTimer.current = null
+      }
+      if (agentActionTimer.current !== null) {
+        clearTimeout(agentActionTimer.current)
+        agentActionTimer.current = null
       }
     },
     [dismissToast]
@@ -785,6 +802,52 @@ export const useExplorer = (): UseExplorerResult => {
       `agent: query failed — ${previewAgentQuerySql(query.sql, 48)}: ${query.error ?? "query failed"}`,
       6000
     )
+  }
+
+  const clearAgentActionTimer = (): void => {
+    if (agentActionTimer.current === null) return
+    clearTimeout(agentActionTimer.current)
+    agentActionTimer.current = null
+  }
+
+  const showAgentActionStarted = (action: string): void => {
+    clearAgentActionTimer()
+    agentActionSince.current = Date.now()
+    setAgentActivityState({ phase: "running", sql: "", readOnly: true, action })
+  }
+
+  const showAgentActionTerminal = (event: {
+    readonly phase: "done" | "failed"
+    readonly action: string
+    readonly error?: string
+  }): void => {
+    const current = agentActivityRef.current
+    const liveRunning = current?.phase === "running" && current.action === event.action
+    if (!liveRunning) {
+      /* Fast commands can land started and terminal in the same poll batch;
+         still paint the working state for a beat before the result. */
+      agentActionSince.current = Date.now()
+      setAgentActivityState({ phase: "running", sql: "", readOnly: true, action: event.action })
+    }
+    const since = agentActionSince.current ?? Date.now()
+    const delay = Math.max(0, AGENT_MIN_WORKING_MS - (Date.now() - since))
+    clearAgentActionTimer()
+    agentActionTimer.current = setTimeout(() => {
+      agentActionTimer.current = null
+      const latest = agentActivityRef.current
+      if (latest?.phase === "running" && latest.action === event.action) {
+        setAgentActivityState(
+          {
+            phase: event.phase,
+            sql: "",
+            readOnly: true,
+            action: event.action,
+            ...(event.error !== undefined ? { error: event.error } : {}),
+          },
+          AGENT_ACTION_RESULT_VISIBLE_MS
+        )
+      }
+    }, delay)
   }
 
   /** Show an agent CLI read-only query result in the grid. The result came
@@ -1476,6 +1539,40 @@ export const useExplorer = (): UseExplorerResult => {
       })
     }
     const latestQueryEvent = queryEvents[queryEvents.length - 1] ?? null
+    /* App-control actions announce themselves the same way: a running island
+       while the action executes, then a short done/failed confirmation. The
+       feed is chronological, so the last action event is the newest state. */
+    type ActionEvent = {
+      readonly phase: "started" | "done" | "failed"
+      readonly action: string
+      readonly error?: string
+    }
+    const actionEvents: ActionEvent[] = []
+    for (const activity of externalActivities) {
+      if (activity.kind !== AGENT_ACTION_KIND) continue
+      const detail = decodeAgentActionDetail(activity.detail)
+      if (!detail) continue
+      const phase =
+        activity.action === AGENT_ACTION_STARTED
+          ? "started"
+          : activity.action === AGENT_ACTION_DONE
+            ? "done"
+            : activity.action === AGENT_ACTION_FAILED
+              ? "failed"
+              : null
+      if (!phase) continue
+      actionEvents.push({ phase, action: detail.action, error: detail.error })
+    }
+    const showActionEvent = (event: ActionEvent): void => {
+      if (event.phase === "started") {
+        showAgentActionStarted(event.action)
+        return
+      }
+      const phase: "done" | "failed" = event.phase
+      showAgentActionTerminal({ phase, action: event.action, error: event.error })
+    }
+    const latestAction = actionEvents[actionEvents.length - 1]
+    if (latestAction) showActionEvent(latestAction)
     let terminalDelayMs = 0
     if (latestQueryEvent && latestQueryEvent.action !== AGENT_QUERY_STARTED_ACTION) {
       const matchingStarted = queryEvents

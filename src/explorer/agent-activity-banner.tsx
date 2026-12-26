@@ -36,12 +36,13 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
 
   const tone = activity.phase === "failed" ? c.error : activity.phase === "done" ? c.success : c.accent
   const icon = running ? FRAMES[frame]! : "●"
-  const label =
+  const baseLabel =
     activity.phase === "running"
       ? "Agent working"
       : activity.phase === "done"
         ? "Agent done"
         : "Agent failed"
+  const label = activity.action ? `${baseLabel} · ${activity.action}` : baseLabel
 
   const detail =
     activity.phase === "done"
@@ -51,9 +52,12 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
       : ""
   const prefix = `${icon} ${label}`
   const separator = detail ? " · " : ""
-  const maxContent = Math.max(prefix.length, width - 2 - PILL_CHROME)
-  const shownDetail = fit(detail, maxContent - prefix.length - separator.length)
-  const contentWidth = prefix.length + (shownDetail ? separator.length + shownDetail.length : 0)
+  const room = Math.max(0, width - 2 - PILL_CHROME - (separator.length + detail.length))
+  const shownPrefix = fit(prefix, room)
+  const shownDetail = detail
+    ? fit(detail, Math.max(0, width - 2 - PILL_CHROME - shownPrefix.length - separator.length))
+    : ""
+  const contentWidth = shownPrefix.length + (shownDetail ? separator.length + shownDetail.length : 0)
   const panelWidth = contentWidth + PILL_CHROME
 
   return (
@@ -78,7 +82,7 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
         alignItems="center"
         overflow="hidden"
       >
-        <text fg={tone}>{prefix}</text>
+        <text fg={tone}>{shownPrefix}</text>
         {shownDetail ? <text fg={c.textMuted}>{`${separator}${shownDetail}`}</text> : null}
       </box>
     </box>
