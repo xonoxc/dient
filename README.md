@@ -22,11 +22,11 @@ the table, and the keyboard never leaves them.
 
 **Human use** — browsing tables, editing rows, running SQL:
 
-![human use](public/vids/human_use.mp4)
+![human use](public/vids/human_use.gif)
 
 **Agent use** — an agent automating queries, inserts, and TUI control:
 
-![agent use](public/vids/agent_use.mp4)
+![agent use](public/vids/agent_use.gif)
 
 
 ### What it does
