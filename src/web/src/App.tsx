@@ -26,6 +26,8 @@ const TICKER = [
   "truecolor",
   "no browser",
   "single binary",
+  "agent native",
+  "automate boring",
 ] as const
 
 const TINT: Record<Feature["category"], string> = {
@@ -38,6 +40,7 @@ const TINT: Record<Feature["category"], string> = {
   connect: "text-leaf",
   redis: "text-rose",
   rabbitmq: "text-gold",
+  agent: "text-lilac",
 }
 
 function BrandMark() {
@@ -257,6 +260,10 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
             <span className="text-faint" aria-hidden="true">
               ·
             </span>
+            <span className="text-accent">agent native</span>
+            <span className="text-faint" aria-hidden="true">
+              ·
+            </span>
             <span className="text-gold">{version}</span>
           </span>
         </span>
@@ -273,7 +280,9 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
         <p className="mx-auto mt-6 max-w-142.5 text-[15px] leading-[1.85] [&_strong]:font-medium [&_strong]:text-paper">
           dient is a keyboard-first client for <strong>PostgreSQL</strong>, <strong>MySQL</strong>,{" "}
           <strong>SQLite</strong>, <strong>Redis</strong> and <strong>RabbitMQ</strong>. Fuzzy find a table, edit a row,
-          and get back to your shell.
+          and let agents automate the boring parts,
+          then get back to your shell. Press <kbd>?</kbd> anywhere for the full
+          keybinding and command list.
         </p>
 
         <div className="mt-8 flex flex-wrap justify-center gap-3 max-mini:flex-col max-mini:items-stretch">
@@ -361,14 +370,27 @@ function Showcase() {
         <div className="relative p-6 max-phone:p-4">
           <figure className="relative m-0">
             <div className="relative overflow-hidden rounded outline outline-pink-50/10 border-line bg-[#12181d]">
-              <img
-                className="block h-auto w-fullp p-1 border-pink-50"
-                src="/dient_latest.png"
-                alt="The dient terminal interface: a project tree on the left, the audit log data grid in the middle, and a status bar along the bottom."
+              <video
+                className="block h-auto w-full"
+                src="/demo.mp4"
+                poster="/dient_latest.png"
+                autoPlay
+                muted
+                loop
+                playsInline
                 width={1912}
                 height={1153}
-                loading="lazy"
+                aria-label="Demo of dient: browsing tables, editing rows, running SQL, and an agent automating a query."
               />
+              <noscript>
+                <img
+                  className="block h-auto w-full"
+                  src="/dient_latest.png"
+                  alt="The dient terminal interface: a project tree on the left, the audit log data grid in the middle, and a status bar along the bottom."
+                  width={1912}
+                  height={1153}
+                />
+              </noscript>
             </div>
           </figure>
         </div>
@@ -389,7 +411,7 @@ function Features() {
           seed={4}
           aside={
             <>
-              <span className="text-[13px] text-accentdim">[ 12 ]</span>
+              <span className="text-[13px] text-accentdim">[ 13 ]</span>
               <div className="space-y-2.5">
                 <div className="border-t border-line pt-2.5 text-muted">keys</div>
                 <div className="border-t border-line pt-2.5 text-muted">modes</div>
@@ -413,9 +435,11 @@ function Features() {
 
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
           <div className="grid grid-cols-3 gap-2 max-tablet:grid-cols-2 max-phone:grid-cols-1 outline p-1.5 outline-pink-50/10 rounded-md outline-double">
-            {features.map(feature => (
+            {features.map((feature, index) => (
               <article
-                className="group flex min-h-57.5 flex-col rounded border border-line bg-panel/25 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-linebright hover:bg-panel/45"
+                className={`group flex min-h-57.5 flex-col rounded border border-line bg-panel/25 p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-linebright hover:bg-panel/45 ${
+                  index === features.length - 1 && features.length % 3 === 1 ? "max-tablet:col-start-1 tablet:col-start-2" : ""
+                }`}
                 key={feature.index}
               >
                 <div className="flex items-center justify-between text-[11px] tracking-[0.14em] text-faint uppercase">
@@ -436,14 +460,24 @@ function Features() {
             ))}
           </div>
 
-          <div className="mt-4 overflow-hidden rounded outline outline-pink-50/10 border border-line bg-panel/20">
+          <div className="col-span-full mt-1 flex justify-center font-mono text-[11px] tracking-[0.35em] text-faint" aria-hidden="true">
+            | _ |
+          </div>
+
+          <div className="mt-4 overflow-hidden rounded outline outline-pink-50/10 border border-line bg-panel/20 ring-1 ring-inset ring-[#2c363e]">
             <div className="border-b border-line px-5 py-3.5 text-[11px] tracking-[0.16em] text-faint uppercase">
               also in the box
             </div>
             <div className="grid grid-cols-5 gap-px bg-line/70 max-tablet:grid-cols-3 max-phone:grid-cols-2 max-mini:grid-cols-1">
-              {extras.map(extra => (
+              {extras.map((extra, index) => (
                 <div
-                  className="flex min-h-12 items-center justify-between gap-2 bg-bg/85 px-4 py-3 text-[12px] text-muted transition-colors before:flex-none before:text-[11px] before:text-accentdim before:content-['+'] hover:bg-panel hover:text-paper"
+                  className={`flex min-h-12 items-center justify-between gap-2 bg-bg/85 px-4 py-3 text-[12px] text-muted transition-colors before:flex-none before:text-[11px] before:text-accentdim before:content-['+'] hover:bg-panel hover:text-paper ${
+                    index === extras.length - 1
+                      ? (["col-start-3", "max-tablet:col-start-2", "max-phone:col-start-2"][
+                          [5, 3, 2].findIndex((cols) => extras.length % cols === 1)
+                        ] ?? "")
+                      : ""
+                  }`}
                   key={extra.label}
                 >
                   <span className="flex-1">{extra.label}</span>

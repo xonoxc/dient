@@ -3,7 +3,7 @@ export type Feature = {
   title: string
   description: string
   keys: string[]
-  category: "navigate" | "inspect" | "edit" | "query" | "io" | "safety" | "connect" | "redis" | "rabbitmq"
+  category: "navigate" | "inspect" | "edit" | "query" | "io" | "safety" | "connect" | "redis" | "rabbitmq" | "agent"
 }
 
 export const features: Feature[] = [
@@ -103,6 +103,14 @@ export const features: Feature[] = [
     keys: ["m", "p", "M"],
     category: "rabbitmq",
   },
+  {
+    index: "13",
+    title: "Agent-native automation",
+    description:
+      "Built for agents: a cross-process control surface, live state snapshots and a JSON action catalog let agents browse, query and edit the database without driving the terminal. Automate the boring parts of DB work.",
+    keys: ["dient app do", "dient query"],
+    category: "agent",
+  },
 ]
 
 export type Extra = {
@@ -121,4 +129,5 @@ export const extras: Extra[] = [
   { label: "Help overlay", key: "?" },
   { label: "Command line", key: ":" },
   { label: "Clipboard copy", key: "y" },
+  { label: "Agent control", key: "dient app do" },
 ]

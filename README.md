@@ -150,6 +150,9 @@ Then, in the app:
    `Shift+E` returns to the explorer.
 4. `Enter` on a database connects and opens its first table.
 
+Press `?` anywhere in the app for the full keybinding and command list — no
+need to memorize anything.
+
 ## Agent control of a running TUI
 
 The CLI can inspect and drive the live app through the same config store; it
