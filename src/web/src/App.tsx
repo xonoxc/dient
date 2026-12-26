@@ -8,7 +8,6 @@ import {
   REPO_URL,
   RELEASES_URL,
   detectPlatform,
-  formatDate,
   formatSize,
   formatStars,
   isRecommended,
@@ -604,8 +603,6 @@ function Download({
   status: ReturnType<typeof useLatestRelease>["status"]
   platform: ReturnType<typeof detectPlatform>
 }) {
-  const version = release.tag === "latest" ? "latest" : release.tag
-
   return (
     <section className="relative overflow-hidden border-b border-line" id="download" aria-labelledby="download-title">
       <div className="wrap-x border-x border-line">
@@ -624,32 +621,6 @@ function Download({
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
           <div className="mx-auto max-w-200 outline outline-pink-50/10 rounded-md outline-double p-2">
             <div className="overflow-hidden rounded border-b border-line bg-panel/30">
-              <div className="flex items-center gap-2.25 border-b border-line px-5 py-4 text-[12px] font-display leading-[1.5] tracking-normal text-muted max-mini:flex-wrap">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    status === "error"
-                      ? "animate-none bg-rose shadow-none"
-                      : status === "loading"
-                        ? "animate-pulse bg-warn shadow-[0_0_10px_rgba(196,193,158,0.4)] [animation-duration:1s]"
-                        : "animate-pulse bg-accent shadow-[0_0_10px_rgba(158,196,159,0.55)]"
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>
-                  {status === "error"
-                    ? "release feed offline"
-                    : status === "loading"
-                      ? "fetching latest release"
-                      : "latest release"}
-                </span>
-                <span
-                  className="ml-auto text-[12px] tracking-normal text-gold normal-case max-mini:ml-0"
-                  aria-live="polite"
-                >
-                  {version}
-                </span>
-              </div>
-
               <div>
                 {release.assets.map(asset => {
                   const recommended = isRecommended(asset, platform)
@@ -667,16 +638,6 @@ function Download({
                       <span className="text-[12px] font-display leading-[1.5] tracking-normal text-faint">
                         {asset.arch === "unknown" ? "—" : asset.arch}
                       </span>
-                      {recommended ? (
-                        <span className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[12px] font-display leading-[1.5] tracking-normal text-accent max-phone:hidden">
-                          your machine
-                        </span>
-                      ) : (
-                        <span
-                          className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[12px] font-display leading-[1.5] tracking-normal text-accent invisible max-phone:hidden"
-                          aria-hidden="true"
-                        />
-                      )}
                       <span className="text-right text-[11px] whitespace-nowrap text-faint max-mini:hidden">
                         {formatSize(asset.size)}
                       </span>
@@ -694,13 +655,6 @@ function Download({
                   GitHub.
                 </p>
               ) : null}
-
-              <div className="flex justify-between gap-3 px-5 py-3.5 text-[12px] font-display leading-[1.5] tracking-normal text-faint">
-                <span>{status === "ready" ? formatDate(release.publishedAt) : "github releases"}</span>
-                <a className="hover:text-accent" href={RELEASES_URL} target="_blank" rel="noreferrer">
-                  all releases ↗
-                </a>
-              </div>
             </div>
           </div>
         </div>
