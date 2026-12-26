@@ -16,17 +16,18 @@ A project is a **group of databases**; a database carries exactly one connection
 and its tables (or keyspace, for Redis). The sidebar is that tree, the grid is
 the table, and the keyboard never leaves them.
 
-![dient](public/dient_latest.png)
-
 ## Demo
 
-**Human use** — browsing tables, editing rows, running SQL:
-
-![human use](public/vids/human_use.gif)
-
-**Agent use** — an agent automating queries, inserts, and TUI control:
-
-![agent use](public/vids/agent_use.gif)
+<table>
+<tr>
+<td align="center"><strong>Human use</strong><br>browsing tables, editing rows, running SQL</td>
+<td align="center"><strong>Agent use</strong><br>an agent automating queries, inserts, and TUI control</td>
+</tr>
+<tr>
+<td><img src="public/vids/human_use.gif" alt="human use" width="100%"></td>
+<td><img src="public/vids/agent_use.gif" alt="agent use" width="100%"></td>
+</tr>
+</table>
 
 
 ### What it does
