@@ -426,7 +426,7 @@ function Showcase() {
             ))}
           </div>
           <figure className="relative m-0">
-            <div className="relative overflow-hidden rounded outline outline-pink-50/10 border-line bg-[#12181d]">
+            <div className="relative overflow-hidden rounded outline outline-pink-50/10 border-line bg-[#12181d] p-2">
               <video
                 key={tab}
                 className="block h-auto w-full"
