@@ -40,7 +40,7 @@ export function DataFlow() {
         <article className="relative flex min-h-85 min-w-0 flex-col font-mono">
           <div className="flex items-center gap-3 border-b border-line/70 px-6 pb-3.5 max-phone:px-4">
             <span className="truncate text-[12px] tracking-[0.01em] text-muted">postgres://prod/shop — read</span>
-            <span className="ml-auto shrink-0 text-[11px] tracking-[0.14em] text-faint">01 · read</span>
+            <span className="ml-auto shrink-0 text-[11px] font-display tracking-[0.14em] text-faint">01 · read</span>
           </div>
 
           <div className="relative flex flex-1 flex-col justify-between gap-5 overflow-hidden px-6 py-6 max-phone:px-4 max-phone:py-5">
@@ -49,7 +49,7 @@ export function DataFlow() {
             </div>
 
             <div className="relative">
-              <div className="flex items-center justify-between text-[11px] tracking-[0.16em] text-faint">
+              <div className="flex items-center justify-between text-[11px] font-display tracking-[0.16em] text-faint">
                 <span>query</span>
                 <span className="flex items-center gap-1.5 text-accent">
                   <span className="h-1 w-1 rounded-full bg-accent shadow-[0_0_8px_rgba(158,196,159,0.7)]" />
@@ -69,7 +69,7 @@ export function DataFlow() {
             <div className="relative grid grid-cols-3 divide-x border-y border-line/60">
               {STATS.map(stat => (
                 <div className="px-4 py-3 first:pl-0 last:pr-0" key={stat.label}>
-                  <div className="text-[11px] tracking-[0.12em] text-faint">{stat.label}</div>
+                  <div className="text-[11px] font-display tracking-[0.12em] text-faint">{stat.label}</div>
                   <div className={`mt-1 text-[14px] tabular-nums ${stat.accent ? "text-accent" : "text-paper"}`}>
                     {stat.value}
                   </div>
@@ -83,7 +83,7 @@ export function DataFlow() {
           className="relative flex flex-col items-center justify-center gap-3 border-x border-line/70 max-tablet:flex-row max-tablet:border-x-0 max-tablet:border-y max-tablet:py-5"
           aria-hidden="true"
         >
-          <span className="px-1 text-center text-[11px] tracking-[0.14em] whitespace-nowrap text-faint">
+          <span className="px-1 text-center text-[11px] font-display tracking-[0.14em] whitespace-nowrap text-faint">
             50 rows
           </span>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line/80 text-sm text-accent max-tablet:rotate-90">
@@ -95,7 +95,7 @@ export function DataFlow() {
         <article className="relative flex min-h-85 min-w-0 flex-col font-mono">
           <div className="flex items-center gap-3 border-b border-line/70 px-6 pb-3.5 max-phone:px-4">
             <span className="truncate text-[12px] tracking-[0.01em] text-muted">dient — orders</span>
-            <span className="ml-auto shrink-0 text-[11px] tracking-[0.14em] text-faint">
+            <span className="ml-auto shrink-0 text-[11px] font-display tracking-[0.14em] text-faint">
               02 · render · write
             </span>
           </div>
@@ -106,7 +106,7 @@ export function DataFlow() {
             </div>
 
             <div className="relative">
-              <div className="grid grid-cols-[42px_minmax(0,1fr)_auto] gap-3 border-b border-line/70 pb-2 text-[11px] tracking-[0.1em] text-faint">
+              <div className="grid grid-cols-[42px_minmax(0,1fr)_auto] gap-3 border-b border-line/70 pb-2 text-[11px] font-display tracking-[0.1em] text-faint">
                 <span>id</span>
                 <span>customer</span>
                 <span className="text-right">total</span>
@@ -129,7 +129,7 @@ export function DataFlow() {
               <span className="flex min-w-0 items-center gap-2 text-[11px] text-faint">
                 <span className="truncate">id 201 · total</span>
                 <span className="hidden h-3 w-px shrink-0 bg-line/70 sm:block" aria-hidden="true" />
-                <span className="hidden shrink-0 text-[11px] tracking-normal text-muted normal-case sm:inline">
+                <span className="hidden shrink-0 text-[11px] font-display tracking-normal text-muted normal-case sm:inline">
                   42.00 <span className="text-faint">→</span> <span className="text-gold">44.00</span>
                 </span>
               </span>
@@ -148,7 +148,7 @@ export function DataFlow() {
         </div>
 
         <div className="relative px-6 py-14 text-center max-phone:px-4 max-phone:py-10">
-          <span className="inline-flex items-center gap-2 text-[11px] tracking-[0.16em] text-muted">
+          <span className="inline-flex items-center gap-2 text-[11px] font-display tracking-[0.16em] text-muted">
             <span
               className="flex h-5 w-5 items-center justify-center rounded-[5px] border border-line/70 text-[11px] text-accent"
               aria-hidden="true"
