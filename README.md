@@ -177,6 +177,31 @@ mutation: `mutating` actions respect `--readonly`, and `requiresConfirmation`
 actions require `--yes`. If no live session is publishing a heartbeat for the
 selected `--config`, the CLI fails with `not_found`.
 
+## Agent skills & automation
+
+Hand off the boring parts to your agent. The
+[dient CLI usage skill](https://github.com/xonoxc/dient/blob/main/docs/dient-usage-skill.md)
+is a curated agent skill for the headless `dient` CLI. It gives any agent JSON
+automation over Postgres, MySQL, SQLite, Redis and RabbitMQ:
+
+- **Inspect** — fuzzy-find tables, list connections, read rows, browse Redis
+  keyspace, view RabbitMQ queues.
+- **Edit** — insert, update and delete rows; set Redis keys; declare RabbitMQ
+  exchanges and bindings.
+- **Export/import** — CSV, TSV, JSON and insert statements.
+- **Live TUI control** — `dient app state` reads the running app's redacted
+  state, `dient app actions` lists every available operation, and `dient app do
+  <action>` performs navigation, focus, console edits, table/Vim operations,
+  Redis and RabbitMQ actions — all without tmux or terminal-key injection.
+
+The skill covers every command group, exit codes, confirmation guards, and the
+recommended agent workflow (read-before-write, one change at a time, verify
+after mutating). Critical operations like deletes always require user
+confirmation — the agent never adds `--yes` on its own.
+
+Read the full skill:
+[docs/dient-usage-skill.md](https://github.com/xonoxc/dient/blob/main/docs/dient-usage-skill.md)
+
 ## Sample Docker stack
 
 A ready-to-browse stack lives in [`docker-compose.yml`](docker-compose.yml). It

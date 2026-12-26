@@ -295,7 +295,7 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
       <div className="relative z-10 mx-auto w-[min(1120px,calc(100%-var(--gutter)*2))] pt-44 pb-0 text-center max-phone:pt-34">
         <span className="inline-flex items-center gap-2 rounded-full border border-linebright/70 bg-panel/65 px-3.5 py-1.5 text-[12px] font-display leading-[1.5] text-muted">
           <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
-          <span>terminal database</span>
+          <span>terminal data workspace</span>
           <span className="text-faint" aria-hidden="true">·</span>
           <span className="text-accent">agent-native</span>
         </span>
@@ -636,6 +636,57 @@ function Download({
   )
 }
 
+function Skills() {
+  return (
+    <section className="relative overflow-hidden border-b border-line" id="skills" aria-labelledby="skills-title">
+      <div className="wrap-x border-x border-line">
+        <FramedHeading index="05 / 06" label="skills" meta="agent · automation · json" variant="split" seed={6}>
+          <SectionHeading
+            kicker="agent skills"
+            title={
+              <span id="skills-title">
+                Handover the <span className="text-accent">skill file.</span>
+              </span>
+            }
+            copy="Your agent can handle the tedious parts. The dient CLI usage skill gives any agent JSON automation over Postgres, MySQL, SQLite, Redis and RabbitMQ — table edits, row changes, exports, connection checks, and live TUI control — through `dient app state`, `dient app actions` and `dient app do`."
+          />
+        </FramedHeading>
+
+        <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
+          <div className="grid grid-cols-2 gap-6 max-tablet:grid-cols-1 max-phone:grid-cols-1">
+            <article className="rounded border border-line bg-panel/25 p-6">
+              <h3 className="mt-8 text-[17px] font-semibold tracking-tight text-paper">dient CLI usage skill</h3>
+              <p className="mt-2.5 text-[13px] leading-[1.8] text-muted">
+                A curated agent skill for the headless dient CLI. Covers every command group, exit codes, confirmation guards, and the recommended agent workflow so your agent can safely inspect and mutate data without tmux or key injection.
+              </p>
+              <a
+                className="mt-5 inline-flex items-center gap-2 text-[13px] font-medium text-accent hover:text-accentsoft"
+                href="https://github.com/xonoxc/dient/blob/main/docs/dient-usage-skill.md"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open skill file ↗
+              </a>
+            </article>
+
+            <article className="rounded border border-line bg-panel/25 p-6">
+              <h3 className="mt-8 text-[17px] font-semibold tracking-tight text-paper">What your agent can do</h3>
+              <ul className="mt-4 space-y-2 text-[13px] leading-[1.8] text-muted">
+                <li>Fuzzy-find tables and connections</li>
+                <li>Edit rows, insert, update, delete</li>
+                <li>Export CSV/TSV/JSON/insert</li>
+                <li>Run SQL and read query results</li>
+                <li>Browse Redis keyspace and RabbitMQ</li>
+                <li>Control the live TUI via `dient app do`</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function Footer({ version }: { version: string }) {
   return (
     <footer className="relative overflow-hidden bg-[linear-gradient(180deg,var(--color-bg),#141a20_100%)]">
@@ -768,6 +819,7 @@ function App() {
 
           <Features />
           <Download release={release} status={status} platform={platform} />
+          <Skills />
         </main>
 
         <Footer version={version} />
