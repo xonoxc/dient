@@ -241,13 +241,13 @@ function Header({ version, stars }: { version: string; stars: string | null }) {
 
         <nav className="hidden items-center gap-8 text-[14px] text-muted md:flex" aria-label="Primary">
           <a className="transition-colors hover:text-paper" href="#showcase">
-            showcase
+            Showcase
           </a>
           <a className="transition-colors hover:text-paper" href="#features">
-            features
+            Features
           </a>
           <a className="transition-colors hover:text-paper" href="#download">
-            download
+            Download
           </a>
         </nav>
 
@@ -686,7 +686,7 @@ function Footer({ version }: { version: string }) {
             <h2 className="mb-4 text-[11px] font-medium tracking-[0.16em] text-faint uppercase">install</h2>
             <div className="flex flex-col gap-2.5 text-[12px] text-muted">
               <a className="transition-colors hover:text-accent" href="#download">
-                download
+                Download
               </a>
               <a
                 className="transition-colors hover:text-accent"
@@ -697,7 +697,7 @@ function Footer({ version }: { version: string }) {
                 install.sh ↗
               </a>
               <a className="transition-colors hover:text-accent" href="#features">
-                features
+                Features
               </a>
             </div>
           </div>
