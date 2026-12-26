@@ -413,10 +413,10 @@ function Showcase() {
             {(["human", "clanker"] as const).map(t => (
               <button
                 key={t}
-                className={`rounded border px-4 py-2 text-[12px] font-display leading-[1.5] tracking-normal transition-colors ${
+                className={`rounded px-4 py-2 text-[12px] font-display leading-[1.5] tracking-normal transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-1px_0_rgba(0,0,0,0.3)] ${
                   tab === t
-                    ? "border-accent bg-accent/10 text-accent"
-                    : "border-line bg-panel/25 text-muted hover:border-linebright hover:text-paper"
+                    ? "bg-[#0e1419] text-accent shadow-[inset_0_2px_4px_rgba(0,0,0,0.4)]"
+                    : "bg-[#0e1419] text-muted hover:text-paper shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-1px_0_rgba(0,0,0,0.3)]"
                 }`}
                 onClick={() => setTab(t)}
                 type="button"
