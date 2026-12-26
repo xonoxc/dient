@@ -397,7 +397,7 @@ function Showcase() {
   return (
     <section className="relative overflow-hidden border-b border-line" id="showcase" aria-labelledby="showcase-title">
       <div className="wrap-x border-x border-line">
-        <FramedHeading index="02 / 06" label="showcase" meta="projects · connections · grid" seed={3}>
+        <FramedHeading index="02 / 06" label="showcase" meta="projects connections grid" seed={3}>
           <SectionHeading
             kicker="the workspace"
             title={
