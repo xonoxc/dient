@@ -8,6 +8,7 @@
   <a href="https://bun.sh"><img alt="Bun 1.3.0 or later" src="https://img.shields.io/badge/bun-%3E%3D1.3.0-111111?style=flat-square"></a>
   <a href="https://www.typescriptlang.org/"><img alt="TypeScript strict" src="https://img.shields.io/badge/typescript-strict-3178C6?style=flat-square"></a>
   <img alt="OpenTUI renderer" src="https://img.shields.io/badge/renderer-opentui-8A8A8A?style=flat-square">
+<a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green?style=flat-square"></a>
 </p>
 
 ---
@@ -431,6 +432,11 @@ writer is kept alive for the life of the process, because a Wayland/X11 clipboar
 is an *offer to own the selection*, not a stored value — dispose the writer and
 every copy reports success while pasting nothing. OSC 52 is what makes a copy
 survive quitting dient.
+
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
 
 ---
 
