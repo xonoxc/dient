@@ -322,11 +322,9 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
         </h1>
 
         <p className="mx-auto mt-6 max-w-142.5 text-[15px] leading-[1.85] [&_strong]:font-medium [&_strong]:text-paper">
-          dient is a keyboard-first client for <strong>PostgreSQL</strong>, <strong>MySQL</strong>,{" "}
-          <strong>SQLite</strong>, <strong>Redis</strong> and <strong>RabbitMQ</strong>. Fuzzy find a table, edit a row,
-          and let agents automate the boring parts,
-          then get back to your shell. Press <kbd>?</kbd> anywhere for the full
-          keybinding and command list.
+          Keyboard-first client for <strong>Postgres</strong>, <strong>MySQL</strong>, <strong>SQLite</strong>,
+          <strong>Redis</strong> &amp; <strong>RabbitMQ</strong>. Fuzzy-find tables, edit rows, let agents
+          automate the rest — then back to your shell. Press <kbd>?</kbd> for shortcuts.
         </p>
 
         <div className="mt-8 flex flex-wrap justify-center gap-3 max-mini:flex-col max-mini:items-stretch">
