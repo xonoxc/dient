@@ -107,6 +107,37 @@ function SectionHeading({
   )
 }
 
+/** Visual page indicator: small circles where filled circles mark the current
+    and previous sections, hollow circles mark the sections ahead. Replaces the
+    old "[ 02 / 06 ]" text with a scannable progress dot pattern. */
+function PageIndicator({ current, total }: { current: number; total: number }) {
+  const dots = []
+  for (let i = 1; i <= total; i++) {
+    const active = i <= current
+    dots.push(
+      <div
+        key={i}
+        className={`relative flex h-2 w-2 items-center justify-center mr-1.5 transition-colors duration-300 ${
+          active ? "bg-accent" : "bg-linebright/40"
+        }`}
+      >
+        <div className="absolute inset-0 rounded-full border border-linebright opacity-0 group-hover:opacity-100" />
+        {active && (
+          <div className="absolute inset-0 rounded-full border border-accent shadow-[0_0_8px_rgba(158,196,159,0.6)]" />
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="inline-flex items-center gap-4 px-4 py-2 rounded-[8px] border border-line bg-panel/20 text-[11px] font-mono tracking-[0.14em] text-faint uppercase">
+      <span className="text-accentdim">{current}</span>
+      <span className="text-faint">·</span>
+      <span className="text-accentdim">{total}</span>
+      <div className="flex flex-nowrap items-center">{dots}</div>
+    </div>
+  )
+}
+
 function FramedHeading({
   index,
   label,
@@ -129,13 +160,14 @@ function FramedHeading({
       <Dither seed={seed} variant="glow" />
     </div>
   )
+  const [currentPage, totalPages] = index.split("/").map(Number)
 
   if (variant === "split") {
     return (
       <>
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line font-mono text-[11px] tracking-[0.14em] text-faint uppercase">
           <span className="flex items-center border-r border-line px-6 py-3.5 max-phone:px-4">
-            <span className="text-accentdim">[ {index} ]</span>
+            <PageIndicator current={currentPage} total={totalPages} />
           </span>
           <span className="flex items-center px-6 py-3.5 text-muted max-phone:px-4">{label}</span>
           <span className="hidden items-center border-l border-line px-6 py-3.5 sm:flex">{meta}</span>
@@ -163,7 +195,7 @@ function FramedHeading({
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">{meta}</span>
           <span className="flex items-center justify-center border-x border-line px-3 py-3.5 text-muted">{label}</span>
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">
-            <span className="text-accentdim">[ {index} ]</span>
+            <PageIndicator current={currentPage} total={totalPages} />
           </span>
         </div>
 
@@ -179,7 +211,7 @@ function FramedHeading({
     <>
       <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-3.5 font-mono text-[11px] tracking-[0.14em] text-faint uppercase max-phone:px-4">
         <span>
-          <span className="text-accentdim">[ {index} ]</span> · {label}
+          <PageIndicator current={currentPage} total={totalPages} /> · {label}
         </span>
         <span className="hidden sm:inline">{meta}</span>
       </div>
