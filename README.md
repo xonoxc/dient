@@ -18,6 +18,17 @@ the table, and the keyboard never leaves them.
 
 ![dient](public/dient_latest.png)
 
+## Demo
+
+**Human use** — browsing tables, editing rows, running SQL:
+
+![human use](public/vids/human_use.mp4)
+
+**Agent use** — an agent automating queries, inserts, and TUI control:
+
+![agent use](public/vids/agent_use.mp4)
+
+
 ### What it does
 
 - **Fuzzy finder** — `Space` searches every project, database and table at once;
