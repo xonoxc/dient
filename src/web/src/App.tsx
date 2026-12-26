@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { DataFlow } from "./components/DataFlow"
 import { Dither } from "./components/Dither"
 import { InstallCommand } from "./components/InstallCommand"
@@ -391,6 +391,8 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
 }
 
 function Showcase() {
+  const [tab, setTab] = useState<"human" | "clanker">("human")
+
   return (
     <section className="relative overflow-hidden border-b border-line" id="showcase" aria-labelledby="showcase-title">
       <div className="wrap-x border-x border-line">
@@ -407,11 +409,28 @@ function Showcase() {
         </FramedHeading>
 
         <div className="relative p-6 max-phone:p-4">
+          <div className="mb-4 flex gap-2">
+            {(["human", "clanker"] as const).map(t => (
+              <button
+                key={t}
+                className={`rounded border px-4 py-2 text-[12px] font-display leading-[1.5] tracking-normal transition-colors ${
+                  tab === t
+                    ? "border-accent bg-accent/10 text-accent"
+                    : "border-line bg-panel/25 text-muted hover:border-linebright hover:text-paper"
+                }`}
+                onClick={() => setTab(t)}
+                type="button"
+              >
+                {t === "human" ? "human" : "clanker"}
+              </button>
+            ))}
+          </div>
           <figure className="relative m-0">
             <div className="relative overflow-hidden rounded outline outline-pink-50/10 border-line bg-[#12181d]">
               <video
+                key={tab}
                 className="block h-auto w-full"
-                src="/demo.mp4"
+                src={tab === "human" ? "/human_use.mp4" : "/agent_use.mp4"}
                 poster="/dient_latest.png"
                 autoPlay
                 muted
@@ -419,7 +438,11 @@ function Showcase() {
                 playsInline
                 width={1912}
                 height={1153}
-                aria-label="Demo of dient: browsing tables, editing rows, running SQL, and an agent automating a query."
+                aria-label={
+                  tab === "human"
+                    ? "Demo of dient: browsing tables, editing rows, running SQL."
+                    : "Demo of dient: an agent automating queries, inserts, and TUI control."
+                }
               />
               <noscript>
                 <img
