@@ -14,4 +14,10 @@ export type {
   UpdateConnectionInput,
   QueryHistoryEntry,
   RecordActivityInput,
+  AppSessionRecord,
+  PublishAppSessionInput,
+  AppCommandStatus,
+  AppCommandRecord,
+  EnqueueAppCommandInput,
+  CompleteAppCommandInput,
 } from "@/config/config-store"

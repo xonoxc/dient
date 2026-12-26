@@ -14,6 +14,7 @@ import { queryCommand } from "./commands/query"
 import { versionCommand } from "./commands/version"
 import { commandsCommand } from "./commands/commands"
 import {
+  appGroup,
   batchGroup,
   connectionsGroup,
   databasesGroup,
@@ -52,6 +53,7 @@ const buildRoot = (): RootCommand => {
         importCommand,
         schemaGroup,
         queryCommand,
+        appGroup,
         ...leaves,
       ] as any
     )

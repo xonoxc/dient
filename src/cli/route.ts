@@ -32,6 +32,7 @@ export const ROOT_GROUPS: ReadonlyArray<string> = [
   "version",
   "commands",
   "batch",
+  "app",
 ]
 
 const GROUP_SET = new Set(ROOT_GROUPS)

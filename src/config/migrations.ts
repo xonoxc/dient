@@ -126,6 +126,49 @@ export const migrations: ReadonlyArray<Migration> = [
         yield* sql`CREATE INDEX IF NOT EXISTS activity_log_id ON activity_log(id DESC)`
       }),
   },
+  {
+    id: 8,
+    name: "create-app-control",
+    up: sql =>
+      Effect.gen(function* () {
+        /* A running TUI publishes its complete, anonymous-to-secrets state into
+           app_sessions and polls app_commands for operations from the CLI. The
+           session row is deleted on a clean exit, and heartbeat age filters
+           crashed sessions in the CLI. */
+        yield* sql`CREATE TABLE IF NOT EXISTS app_sessions (
+          session_id TEXT PRIMARY KEY,
+          pid INTEGER NOT NULL,
+          started_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          screen TEXT,
+          snapshot TEXT NOT NULL
+        )`
+        yield* sql`CREATE INDEX IF NOT EXISTS app_sessions_updated_at ON app_sessions(updated_at DESC)`
+        /* Commands are scoped to one session and survive until that session
+           acknowledges them. A failed acknowledgement keeps the error text so
+           the CLI can report it with a stable envelope. */
+        yield* sql`CREATE TABLE IF NOT EXISTS app_commands (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL REFERENCES app_sessions(session_id) ON DELETE CASCADE,
+          action TEXT NOT NULL,
+          args TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          result TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          completed_at TEXT
+        )`
+        yield* sql`CREATE INDEX IF NOT EXISTS app_commands_session_status ON app_commands(session_id, status, id)`
+        /* Business mutations are counted separately from app-control traffic.
+           The TUI subtracts its own local increments so only another process's
+           config/data changes trigger an external live-sync revision. */
+        yield* sql`CREATE TABLE IF NOT EXISTS config_state (
+          key TEXT PRIMARY KEY,
+          value INTEGER NOT NULL
+        )`
+        yield* sql`INSERT OR IGNORE INTO config_state (key, value) VALUES ('business_mutations', 0)`
+      }),
+  },
 ]
 
 /**

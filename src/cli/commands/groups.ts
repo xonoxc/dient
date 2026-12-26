@@ -17,6 +17,7 @@ import { schemaGroup } from "./schema"
 import { redisGroup } from "./redis"
 import { rabbitGroup } from "./rabbit"
 import { batchGroup } from "./batch"
+import { appGroup } from "./app"
 
 export {
   projectsGroup,
@@ -33,6 +34,7 @@ export {
   redisGroup,
   rabbitGroup,
   batchGroup,
+  appGroup,
 }
 export const exportGroup = Command.make("export").pipe(Command.withDescription("Export a table"))
 export const importGroup = Command.make("import").pipe(Command.withDescription("Import a CSV file"))

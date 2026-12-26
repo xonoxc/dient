@@ -105,4 +105,7 @@ export const MANIFEST: ReadonlyArray<ManifestEntry> = [
   entry("rows delete", "Delete a row by primary key", { mutating: true, requiresConfirmation: true, args: ["ref", "table"], flags: ["--key", "--yes"] }),
   entry("export", "Export a table", { args: ["ref", "table"], flags: ["--format", "--limit", "--offset", "--sort", "--filter", "--out"] }),
   entry("import", "Import a CSV file into a table", { mutating: true, args: ["ref", "table"], flags: ["--file"] }),
+  entry("app state", "Show the running TUI session's redacted state", { flags: ["--session"] }),
+  entry("app actions", "List actions advertised by the running TUI", { flags: ["--session"] }),
+  entry("app do", "Run an action in the running TUI", { mutating: true, args: ["action"], flags: ["--args", "--arg", "--session", "--timeout", "--yes"] }),
 ]

@@ -52,7 +52,9 @@ import { ToastView } from "@/ui/toast"
 import { ModalView } from "@/ui/modal"
 import { HelpScreen } from "@/ui/help-screen"
 import { UpdateCommands } from "@/update/update-commands"
-import { UpdateProvider } from "@/update/update-provider"
+import { UpdateProvider, useUpdateUi } from "@/update/update-provider"
+import { AppControlProvider, useAppController } from "@/app-control/context"
+import type { AppActionSpec } from "@/app-control/protocol"
 import { APP_VERSION } from "@/version"
 import { normalModeKey, resolveTypedChar } from "@/ui/text-entry"
 import { windowTail } from "@/ui/text-window"
@@ -198,7 +200,9 @@ export default function App({
                         <SidebarMemoryProvider>
                           <TextInputProvider>
                             <UpdateProvider>
-                              <Shell onTheme={setThemeMode} />
+                              <AppControlProvider>
+                                <Shell onTheme={setThemeMode} />
+                              </AppControlProvider>
                             </UpdateProvider>
                           </TextInputProvider>
                         </SidebarMemoryProvider>
@@ -234,6 +238,7 @@ function Shell({ onTheme }: { readonly onTheme: (mode: "auto" | ThemeMode) => vo
   const bus = useCommandBus()
   const toasts = useToasts()
   const { configStore } = useServices()
+  const update = useUpdateUi()
 
   const commands: ReadonlyArray<ShellCommand> = [
     {
@@ -405,6 +410,197 @@ function Shell({ onTheme }: { readonly onTheme: (mode: "auto" | ThemeMode) => vo
     } else if (key === ":") {
       commandLine.openLine()
     }
+  })
+
+  const shellActions: ReadonlyArray<AppActionSpec> = [
+    {
+      name: "shell.navigate",
+      summary: "Switch between the explorer and settings screens",
+      args: { screen: { type: "string", required: true, enum: ["explorer", "settings"] } },
+      run: args => {
+        if (args.screen !== "explorer" && args.screen !== "settings") {
+          throw new Error('screen must be "explorer" or "settings"')
+        }
+        router.setScreen(args.screen)
+        return { screen: args.screen }
+      },
+    },
+    {
+      name: "shell.help.open",
+      summary: "Open the keybindings help overlay",
+      run: () => {
+        router.openHelp()
+        return { helpOpen: true }
+      },
+    },
+    {
+      name: "shell.help.close",
+      summary: "Close the keybindings help overlay",
+      run: () => {
+        router.closeHelp()
+        return { helpOpen: false }
+      },
+    },
+    {
+      name: "shell.help.toggle",
+      summary: "Toggle the keybindings help overlay",
+      run: () => {
+        if (router.helpOpen) router.closeHelp()
+        else router.openHelp()
+        return { helpOpen: !router.helpOpen }
+      },
+    },
+    {
+      name: "shell.commandline.open",
+      summary: "Open the `:` command line, optionally prefilled",
+      args: { text: { type: "string", description: "Optional command text without the leading colon" } },
+      run: args => {
+        commandLine.openLine()
+        if (typeof args.text === "string" && args.text !== "") commandLine.replaceText(args.text)
+        return { open: true, text: commandLine.text }
+      },
+    },
+    {
+      name: "shell.commandline.set",
+      summary: "Set the command line text, opening it if needed",
+      args: { text: { type: "string", required: true } },
+      run: args => {
+        if (!commandLine.open) commandLine.openLine()
+        const text = String(args.text ?? "")
+        commandLine.replaceText(text)
+        return { open: commandLine.open, text: commandLine.text }
+      },
+    },
+    {
+      name: "shell.commandline.close",
+      summary: "Close the command line",
+      run: () => {
+        commandLine.closeLine()
+        return { open: false }
+      },
+    },
+    {
+      name: "shell.commandline.run",
+      summary: "Run a `:` command with the same matching and effects as pressing Enter",
+      args: { text: { type: "string", required: true, description: "Command text, with or without leading colon" } },
+      run: args => {
+        const raw = String(args.text ?? "").trim()
+        const text = raw.replace(/^:/, "").trim()
+        if (text === "") throw new Error("command text is required")
+        const matched = matchedCommand(text)
+        if (matched.id === "unknown") {
+          toasts.push("error", `unknown command: ${text}`)
+          commandLine.closeLine()
+          throw new Error(`unknown command: ${text}`)
+        }
+        matched.run(text)
+        commandLine.closeLine()
+        return { command: matched.id, text }
+      },
+    },
+    {
+      name: "shell.theme.set",
+      summary: "Set the theme mode override (dark, light, or auto)",
+      mutating: true,
+      args: { mode: { type: "string", required: true, enum: ["dark", "light", "auto"] } },
+      run: args => {
+        const mode = String(args.mode ?? "")
+        if (mode !== "dark" && mode !== "light" && mode !== "auto") {
+          throw new Error('mode must be "dark", "light", or "auto"')
+        }
+        onTheme(mode)
+        Effect.runFork(configStore.setSetting("theme.mode", mode).pipe(Effect.catch(() => Effect.void)))
+        toasts.push("info", `theme: ${mode}`)
+        return { mode }
+      },
+    },
+    {
+      name: "shell.dialog.answer",
+      summary: "Answer the currently open confirmation dialog",
+      mutating: true,
+      requiresConfirmation: true,
+      args: { ok: { type: "boolean", required: true } },
+      run: args => {
+        const current = dialog.dialog
+        if (!current) throw new Error("no confirmation dialog is open")
+        const ok = args.ok === true
+        current.resolve(ok)
+        return { answered: true, ok }
+      },
+    },
+    {
+      name: "shell.toast.dismiss",
+      summary: "Dismiss one toast by id",
+      args: { id: { type: "number", required: true } },
+      run: args => {
+        const id = Number(args.id)
+        if (!Number.isFinite(id)) throw new Error("id must be a number")
+        toasts.dismiss(id)
+        return { dismissed: id }
+      },
+    },
+    {
+      name: "shell.update.upgrade",
+      summary: "Install the available update now",
+      mutating: true,
+      requiresConfirmation: true,
+      run: () => {
+        update.upgradeNow()
+        return { started: true }
+      },
+    },
+    {
+      name: "shell.update.ignore",
+      summary: "Ignore the currently available release",
+      mutating: true,
+      run: () => {
+        update.ignoreRelease()
+        return { ignored: true }
+      },
+    },
+    {
+      name: "shell.quit",
+      summary: "Exit the application",
+      mutating: true,
+      requiresConfirmation: true,
+      run: () => {
+        router.exit(0)
+        return { exiting: true }
+      },
+    },
+  ]
+
+  useAppController("shell", {
+    snapshot: {
+      screen: router.screen,
+      helpOpen: router.helpOpen,
+      commandLine: { open: commandLine.open, text: commandLine.text },
+      dialog: dialog.dialog
+        ? {
+            open: true,
+            title: dialog.dialog.options.title,
+            body: dialog.dialog.options.body,
+            okLabel: dialog.dialog.options.okLabel ?? null,
+            danger: dialog.dialog.options.danger === true,
+          }
+        : null,
+      toasts: toasts.toasts,
+      textInputActive: textInput.active,
+      theme: { mode: theme.mode },
+      status: {
+        ...status,
+        readOnly: status.readOnly === true || globalReadOnly,
+      },
+      update: {
+        phase: update.phase,
+        available: update.phase === "available",
+        tag: update.release?.tag ?? null,
+      },
+      commands: allCommands.map(command => ({ id: command.id, help: command.help })),
+      readOnly: globalReadOnly,
+      version: APP_VERSION,
+    },
+    actions: shellActions,
   })
 
   const screen = router.screen === "settings" ? <SettingsScreen /> : <ExplorerScreen />

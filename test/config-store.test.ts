@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { Effect, Result } from "effect"
+import { Context, Effect, Layer, Result, Scope } from "effect"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ConfigStore, ConfigError } from "@/config"
+import { ConfigStore, ConfigError, type ConfigStoreService } from "@/config"
 import type { ProjectId, DatabaseId, ConnectionId } from "@/domain"
 
 const freshDb = () => join(mkdtempSync(join(tmpdir(), "dient-")), "config.db")
@@ -324,6 +324,129 @@ describe("Filesystem", () => {
         const project = yield* store.createProject({ name: "deep" })
         expect(project.name).toBe("deep")
         expect((yield* store.listProjects()).length).toBe(1)
+      })
+    )
+  })
+})
+
+describe("App control store", () => {
+  test("publishes, lists, and removes app sessions", async () => {
+    const file = freshDb()
+    await run(
+      file,
+      Effect.gen(function* () {
+        const store = yield* ConfigStore
+        yield* store.publishAppSession({
+          sessionId: "session-a",
+          pid: 1234,
+          screen: "explorer",
+          snapshot: { screen: "explorer", explorer: { focus: "grid" } },
+        })
+        const session = yield* store.getAppSession("session-a")
+        expect(session?.sessionId).toBe("session-a")
+        expect(session?.screen).toBe("explorer")
+        expect(session?.snapshot).toEqual({ screen: "explorer", explorer: { focus: "grid" } })
+
+        yield* store.publishAppSession({
+          sessionId: "session-a",
+          pid: 1234,
+          screen: "settings",
+          snapshot: { screen: "settings" },
+        })
+        const latest = yield* store.getLatestAppSession()
+        expect(latest?.screen).toBe("settings")
+        expect((yield* store.listAppSessions()).map(entry => entry.sessionId)).toEqual(["session-a"])
+
+        yield* store.removeAppSession("session-a")
+        expect(yield* store.getAppSession("session-a")).toBeNull()
+        expect(yield* store.listAppSessions()).toEqual([])
+      })
+    )
+  })
+
+  test("enqueues, polls, completes, and scopes app commands per session", async () => {
+    const file = freshDb()
+    await run(
+      file,
+      Effect.gen(function* () {
+        const store = yield* ConfigStore
+        yield* store.publishAppSession({
+          sessionId: "session-a",
+          pid: 1,
+          screen: "explorer",
+          snapshot: {},
+        })
+        yield* store.publishAppSession({
+          sessionId: "session-b",
+          pid: 2,
+          screen: "settings",
+          snapshot: {},
+        })
+        const command = yield* store.enqueueAppCommand({
+          sessionId: "session-a",
+          action: "explorer.focus",
+          args: { panel: "grid" },
+        })
+        expect(command.status).toBe("pending")
+        expect(command.args).toEqual({ panel: "grid" })
+        expect((yield* store.listPendingAppCommands("session-b"))).toEqual([])
+        expect((yield* store.listPendingAppCommands("session-a")).map(item => item.id)).toEqual([command.id])
+
+        yield* store.completeAppCommand(command.id, { status: "done", result: { panel: "grid" } })
+        const completed = yield* store.getAppCommand(command.id)
+        expect(completed?.status).toBe("done")
+        expect(completed?.result).toEqual({ panel: "grid" })
+        expect(completed?.completedAt).not.toBeNull()
+        expect(yield* store.listPendingAppCommands("session-a")).toEqual([])
+
+        const failed = yield* store.enqueueAppCommand({
+          sessionId: "session-a",
+          action: "explorer.nope",
+          args: {},
+        })
+        yield* store.completeAppCommand(failed.id, { status: "failed", error: "unknown action" })
+        const failedRecord = yield* store.getAppCommand(failed.id)
+        expect(failedRecord?.status).toBe("failed")
+        expect(failedRecord?.error).toBe("unknown action")
+
+        /* Removing the session cascades its commands. */
+        yield* store.removeAppSession("session-a")
+        expect(yield* store.getAppCommand(failed.id)).toBeNull()
+      })
+    )
+  })
+
+  test("app-control writes and local edits do not look like external config changes", async () => {
+    const file = freshDb()
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const scope = yield* Scope.make()
+        const context = yield* Scope.provide(Layer.build(ConfigStore.layer(file)), scope)
+        const store = Context.get(context, ConfigStore)
+
+        let second: ConfigStoreService | null = null
+        const scope2 = yield* Scope.make()
+        const context2 = yield* Scope.provide(Layer.build(ConfigStore.layer(file)), scope2)
+        second = Context.get(context2, ConfigStore)
+
+        yield* store.createProject({ name: "one" })
+        const start = yield* store.getChangeMarker()
+
+        /* Local business writes and app-control heartbeat/commands stay invisible. */
+        yield* store.createProject({ name: "local" })
+        yield* store.publishAppSession({
+          sessionId: "session-a",
+          pid: 1,
+          screen: "explorer",
+          snapshot: { screen: "explorer" },
+        })
+        const afterLocal = yield* store.getChangeMarker()
+        expect(afterLocal.configVersion).toBe(start.configVersion)
+
+        /* Another process's business write is visible. */
+        yield* second.createProject({ name: "external" })
+        const afterExternal = yield* store.getChangeMarker()
+        expect(afterExternal.configVersion).toBeGreaterThan(afterLocal.configVersion)
       })
     )
   })

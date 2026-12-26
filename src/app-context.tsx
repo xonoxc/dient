@@ -484,7 +484,12 @@ export function ConfigRevisionProvider({ children }: { children?: ReactNode }) {
           schedule()
           return
         }
-        const configChanged = next.dataVersion !== marker.dataVersion
+        /* App-control writes never move configVersion, and this store hides its
+           own local increments, so this only fires for another process's
+           business-table writes (settings, projects, databases, connections,
+           query history). Raw dataVersion still changes for any external
+           commit and is intentionally not used here. */
+        const configChanged = next.configVersion > marker.configVersion
         const hadActivity = next.activityId > marker.activityId
         if (!configChanged && !hadActivity) {
           schedule()

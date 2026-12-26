@@ -55,6 +55,13 @@ the table, and the keyboard never leaves them.
   Completion/failure briefly shows `Agent done` / `Agent failed` in the
   pill and toast; read-only results appear in the query grid live (switching to
   the target connection if needed), with no tmux or terminal-key automation.
+- **Full agent app control** — `dient app state` reads the running TUI's complete
+  redacted state (screen, active connection/table/key, focus, sidebar, loaded
+  rows, Redis/RabbitMQ/Settings views, overlays, Vim state); `dient app actions`
+  lists every available operation; `dient app do <action>` performs the same
+  navigation, focus, sidebar, finder, console, table/Vim, Redis, RabbitMQ, and
+  settings actions a human can, through the shared config store without tmux or
+  key injection. Mutating/confirmation guards match the CLI contract.
 - **Connection management** — projects, databases and connections, with a live
   "test connection" probe, TLS CA/client-certificate paths, and a confirmation
   before any delete.
@@ -142,6 +149,30 @@ Then, in the app:
    paths. Use `Tab` / `Shift+Tab` to move between fields. `r` renames, and
    `Shift+E` returns to the explorer.
 4. `Enter` on a database connects and opens its first table.
+
+## Agent control of a running TUI
+
+The CLI can inspect and drive the live app through the same config store; it
+does not need tmux or terminal keystrokes.
+
+```bash
+./dient app state                                   # full redacted state snapshot
+./dient app actions                                 # every action + argument specs
+./dient app do explorer.focusPanel --arg panel=table # same as pressing 2
+./dient app do redis.openKey --arg key=greeting      # open a Redis key
+./dient app do shell.navigate --arg screen=settings
+./dient app do settings.addProject                    # drive settings flows
+./dient app do settings.form.type --arg text=demo
+./dient app do settings.form.submit --yes
+```
+
+`app do` returns the action result and the post-action snapshot. The actions
+for the current screen/workspace are what `app actions` lists (use
+`shell.navigate` to reach Settings; RabbitMQ actions appear while its workspace
+is active). Actions that change data/config are guarded like any other CLI
+mutation: `mutating` actions respect `--readonly`, and `requiresConfirmation`
+actions require `--yes`. If no live session is publishing a heartbeat for the
+selected `--config`, the CLI fails with `not_found`.
 
 ## Sample Docker stack
 
@@ -349,7 +380,7 @@ Type `:` for the command line.
 
 | Path | Contents |
 | --- | --- |
-| `~/.dient/config.db` | Projects, databases, connections, query history, settings, and the last session. A SQLite file, migrated in place on open. |
+| `~/.dient/config.db` | Projects, databases, connections, query history, settings, the last session, and live app-control sessions/commands. A SQLite file, migrated in place on open. |
 | `~/.dient/error.log` | One line per unexpected failure, tail-capped at 2000 lines. Logging never blocks or crashes the UI. |
 
 ### A note on the clipboard

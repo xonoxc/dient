@@ -20,6 +20,46 @@ import { LoadingIndicator } from "@/ui/loading-indicator"
 import { readSystemClipboard } from "@/ui/clipboard"
 import { ModalSurface } from "@/ui/modal-surface"
 import type { ProjectId } from "@/domain"
+import { useAppController } from "@/app-control/context"
+import { redactAppValue, type AppActionArgs, type AppActionSpec } from "@/app-control/protocol"
+
+const readStringArg = (args: AppActionArgs, key: string): string | undefined => {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  if (typeof value === "string") return value
+  if (typeof value === "number" || typeof value === "boolean") return String(value)
+  throw new Error(`${key} must be a string`)
+}
+
+const requireStringArg = (args: AppActionArgs, key: string): string => {
+  const value = readStringArg(args, key)
+  if (value === undefined) throw new Error(`${key} is required`)
+  return value
+}
+
+const readIntegerArg = (args: AppActionArgs, key: string, fallback?: number): number => {
+  const raw = args[key]
+  if (raw === undefined || raw === null) {
+    if (fallback !== undefined) return fallback
+    throw new Error(`${key} is required`)
+  }
+  const value = typeof raw === "number" ? raw : Number(raw)
+  if (!Number.isFinite(value) || !Number.isInteger(value)) throw new Error(`${key} must be an integer`)
+  return value
+}
+
+const requireEnumArg = <T extends string>(args: AppActionArgs, key: string, values: ReadonlyArray<T>): T => {
+  const raw = requireStringArg(args, key)
+  if (!(values as ReadonlyArray<string>).includes(raw)) {
+    throw new Error(`${key} must be one of: ${values.join(", ")}`)
+  }
+  return raw as T
+}
+
+const maskSettingsDraft = (draft: string, activeField: string | null): string => {
+  if (activeField === "password") return draft === "" ? "" : "***"
+  return redactAppValue(draft) as string
+}
 
 export function SettingsScreen() {
   const theme = useTheme()
@@ -347,6 +387,469 @@ export function SettingsScreen() {
         testConnection()
         return
     }
+  })
+
+  const editableFormOrThrow = (): SettingsForm => {
+    const current = formNow()
+    if (!current) throw new Error("no settings form is open")
+    if (current.kind === "addChoice" || current.kind === "moveChoice") {
+      throw new Error("the open form is a menu; use the addChoice or moveChoice actions")
+    }
+    return current
+  }
+
+  const requireFormKind = <K extends SettingsForm["kind"]>(
+    kind: K
+  ): Extract<SettingsForm, { readonly kind: K }> => {
+    const current = formNow()
+    if (!current || current.kind !== kind) throw new Error(`no ${kind} form is open`)
+    return current as Extract<SettingsForm, { readonly kind: K }>
+  }
+
+  /** Replace the active editable text. Connection field values live in the form
+   * state rather than the draft alone, so clear and retype through the same
+   * hooks the keyboard uses. */
+  const setEditableText = (text: string): void => {
+    const current = editableFormOrThrow()
+    if (current.kind === "connect") {
+      clearField()
+      for (const char of Array.from(text)) typeChar(char)
+      return
+    }
+    settings.setDraft(text)
+  }
+
+  const resolveProjectIdArg = (raw: string | undefined): ProjectId => {
+    if (raw !== undefined) {
+      const project = projects.find(candidate => candidate.id === raw)
+      if (!project) throw new Error(`unknown projectId: ${raw}`)
+      return project.id
+    }
+    const projectId =
+      selectedItem?.kind === "project"
+        ? selectedItem.refId
+        : (selectedItem?.parentId ?? projects[0]?.id ?? null)
+    if (!projectId) throw new Error("no project available; add a project first")
+    return projectId as ProjectId
+  }
+
+  const safeItems = redactAppValue(items) as ReadonlyArray<Record<string, unknown>>
+  const safeSelectedIndex = Math.min(cursor, items.length - 1)
+  const safeSelected = safeSelectedIndex >= 0 ? (safeItems[safeSelectedIndex] ?? null) : null
+  const safeForm = form === null ? null : (redactAppValue(form) as Record<string, unknown>)
+  const expanded = items
+    .filter(item => item.kind === "project" && item.expanded)
+    .map(item => item.refId)
+
+  const settingsActions: ReadonlyArray<AppActionSpec> = [
+    {
+      name: "settings.move",
+      summary: "Move the settings list cursor by delta rows",
+      args: {
+        delta: {
+          type: "number",
+          description: "Row delta, positive moves down and negative moves up (default 1)",
+        },
+      },
+      run: args => {
+        const delta = readIntegerArg(args, "delta", 1)
+        const direction = delta < 0 ? -1 : 1
+        for (let step = 0; step < Math.min(Math.abs(delta), items.length + 1); step += 1) {
+          move(direction)
+        }
+        return { delta }
+      },
+    },
+    {
+      name: "settings.jump",
+      summary: "Move the settings list cursor to the first or last visible row",
+      args: {
+        position: { type: "string", required: true, enum: ["first", "last"] },
+      },
+      run: args => {
+        const position = requireEnumArg(args, "position", ["first", "last"] as const)
+        jump(position)
+        return { position }
+      },
+    },
+    {
+      name: "settings.toggleExpand",
+      summary: "Expand or collapse the selected project",
+      run: () => {
+        toggle()
+        return { toggled: selectedItem?.id ?? null }
+      },
+    },
+    {
+      name: "settings.setPane",
+      summary: "Focus the list or details pane in the settings screen",
+      args: {
+        pane: { type: "string", required: true, enum: ["list", "details"] },
+      },
+      run: args => {
+        const nextPane = requireEnumArg(args, "pane", ["list", "details"] as const)
+        setPane(nextPane)
+        return { pane: nextPane, activePane: showDetails ? nextPane : "list", showDetails }
+      },
+    },
+    {
+      name: "settings.add",
+      summary: "Open the context-aware add flow (add-database choice or new project)",
+      run: () => {
+        add()
+        return { form: formNow()?.kind ?? null }
+      },
+    },
+    {
+      name: "settings.addProject",
+      summary: "Open the new-project form",
+      run: () => {
+        addProject()
+        return { form: formNow()?.kind ?? null }
+      },
+    },
+    {
+      name: "settings.addByUri",
+      summary: "Open the add-database URI form for a project",
+      args: {
+        projectId: {
+          type: "string",
+          description: "Target project id; defaults to the selected project or the first project",
+        },
+      },
+      run: args => {
+        const projectId = resolveProjectIdArg(readStringArg(args, "projectId"))
+        addByUri(projectId)
+        return { projectId, form: formNow()?.kind ?? null }
+      },
+    },
+    {
+      name: "settings.addByFields",
+      summary: "Open the add-database credentials form for a project",
+      args: {
+        projectId: {
+          type: "string",
+          description: "Target project id; defaults to the selected project or the first project",
+        },
+      },
+      run: args => {
+        const projectId = resolveProjectIdArg(readStringArg(args, "projectId"))
+        addByFields(projectId)
+        return { projectId, form: formNow()?.kind ?? null }
+      },
+    },
+    {
+      name: "settings.addChoiceMove",
+      summary: "Move the cursor in the add-database method chooser",
+      args: {
+        delta: {
+          type: "number",
+          description: "Choice delta, positive moves down and negative moves up (default 1)",
+        },
+      },
+      run: args => {
+        requireFormKind("addChoice")
+        const delta = readIntegerArg(args, "delta", 1)
+        addChoiceMove(delta)
+        return { delta }
+      },
+    },
+    {
+      name: "settings.addChoiceSubmit",
+      summary: "Choose the highlighted add-database method and open its form",
+      run: () => {
+        requireFormKind("addChoice")
+        addChoiceSubmit()
+        const next = formNow()
+        return {
+          form: next?.kind ?? null,
+          mode: next?.kind === "connect" ? next.mode : null,
+        }
+      },
+    },
+    {
+      name: "settings.moveDatabase",
+      summary: "Open the project picker to move the selected database",
+      run: () => {
+        moveDatabase()
+        const next = formNow()
+        return { form: next?.kind ?? null }
+      },
+    },
+    {
+      name: "settings.moveChoiceMove",
+      summary: "Move the cursor in the move-database project picker",
+      args: {
+        delta: {
+          type: "number",
+          description: "Project delta, positive moves down and negative moves up (default 1)",
+        },
+      },
+      run: args => {
+        requireFormKind("moveChoice")
+        const delta = readIntegerArg(args, "delta", 1)
+        moveChoiceMove(delta)
+        return { delta }
+      },
+    },
+    {
+      name: "settings.moveChoiceSubmit",
+      summary: "Move the selected database to the highlighted project",
+      mutating: true,
+      run: () => {
+        requireFormKind("moveChoice")
+        moveChoiceSubmit()
+        return { submitted: true }
+      },
+    },
+    {
+      name: "settings.edit",
+      summary: "Open the edit form for the selected project or database",
+      run: () => {
+        edit()
+        const next = formNow()
+        return {
+          form: next?.kind ?? null,
+          mode: next?.kind === "connect" ? next.mode : null,
+        }
+      },
+    },
+    {
+      name: "settings.rename",
+      summary: "Open the rename form for the selected project or database",
+      run: () => {
+        rename()
+        return { form: formNow()?.kind ?? null }
+      },
+    },
+    {
+      name: "settings.remove",
+      summary: "Delete the selected project or database",
+      mutating: true,
+      requiresConfirmation: true,
+      run: () => {
+        remove()
+        return { invoked: true }
+      },
+    },
+    {
+      name: "settings.testConnection",
+      summary: "Test the selected database connection",
+      run: () => {
+        testConnection()
+        return { invoked: true }
+      },
+    },
+    {
+      name: "settings.form.type",
+      summary: "Type text into the active form field",
+      args: {
+        text: { type: "string", required: true, description: "Text to type" },
+      },
+      run: args => {
+        const text = requireStringArg(args, "text")
+        editableFormOrThrow()
+        const chars = Array.from(text)
+        for (const char of chars) typeChar(char)
+        return { characters: chars.length }
+      },
+    },
+    {
+      name: "settings.form.backspace",
+      summary: "Delete characters from the active form field",
+      args: {
+        count: { type: "number", description: "Number of characters to delete (default 1)" },
+      },
+      run: args => {
+        const count = readIntegerArg(args, "count", 1)
+        if (count < 0) throw new Error("count must be zero or greater")
+        editableFormOrThrow()
+        for (let step = 0; step < count; step += 1) backspace()
+        return { deleted: count }
+      },
+    },
+    {
+      name: "settings.form.setDraft",
+      summary: "Set the active form field text directly",
+      args: {
+        text: { type: "string", required: true, description: "Replacement field text" },
+      },
+      run: args => {
+        const text = requireStringArg(args, "text")
+        editableFormOrThrow()
+        setEditableText(text)
+        return { characters: Array.from(text).length }
+      },
+    },
+    {
+      name: "settings.form.setField",
+      summary: "Set a named field in a connection form (or the name/draft field of another form)",
+      args: {
+        field: {
+          type: "string",
+          required: true,
+          description: "Field name, such as name, host, port, user, password, filename, defaultDatabase, tlsCa, tlsCert, tlsKey, or uri",
+        },
+        value: { type: "string", required: true, description: "New field value" },
+      },
+      run: args => {
+        const field = requireStringArg(args, "field")
+        const value = requireStringArg(args, "value")
+        const current = editableFormOrThrow()
+        if (current.kind === "connect") {
+          if (current.mode === "uri") {
+            if (field !== "uri") throw new Error('field must be "uri" in URI mode')
+          } else {
+            const fields: ReadonlyArray<string> = ["name", ...CONNECTION_FIELDS[current.engine]]
+            const targetIndex = fields.indexOf(field)
+            if (targetIndex < 0) {
+              throw new Error(`unknown field "${field}"; expected one of: ${fields.join(", ")}`)
+            }
+            let guard = 0
+            while (guard <= fields.length) {
+              const now = formNow()
+              if (now?.kind === "connect" && now.mode === "fields" && now.fieldIndex === targetIndex) break
+              tab(1)
+              guard += 1
+            }
+            const focused = formNow()
+            if (
+              focused?.kind !== "connect" ||
+              focused.mode !== "fields" ||
+              focused.fieldIndex !== targetIndex
+            ) {
+              throw new Error(`could not focus field "${field}"`)
+            }
+          }
+          setEditableText(value)
+          return { field, characters: Array.from(value).length }
+        }
+        if (field !== "name" && field !== "text" && field !== "draft" && field !== "value") {
+          throw new Error('field must be "name", "text", or "draft" for this form')
+        }
+        setEditableText(value)
+        return { field, characters: Array.from(value).length }
+      },
+    },
+    {
+      name: "settings.form.paste",
+      summary: "Paste text into the active form field (uses the system clipboard when text is omitted)",
+      args: {
+        text: { type: "string", description: "Text to paste; when omitted the system clipboard is read" },
+      },
+      run: async args => {
+        editableFormOrThrow()
+        let text = readStringArg(args, "text")
+        if (text === undefined) {
+          const clipboard = await Effect.runPromise(
+            readSystemClipboard.pipe(Effect.orElseSucceed(() => Option.none()))
+          )
+          if (Option.isNone(clipboard)) {
+            throw new Error("clipboard is empty or unavailable; pass text explicitly")
+          }
+          text = clipboard.value
+        }
+        editableFormOrThrow()
+        pasteText(text)
+        return { pasted: true, characters: Array.from(text).length }
+      },
+    },
+    {
+      name: "settings.form.tab",
+      summary: "Move between connection form fields or complete a path",
+      args: {
+        direction: {
+          type: "string",
+          enum: ["next", "prev"],
+          description: 'Field direction: "next" (default) or "prev"',
+        },
+      },
+      run: args => {
+        const raw = readStringArg(args, "direction") ?? "next"
+        let direction: 1 | -1
+        if (raw === "next" || raw === "1" || raw === "forward") direction = 1
+        else if (raw === "prev" || raw === "previous" || raw === "-1" || raw === "back") direction = -1
+        else throw new Error('direction must be "next" or "prev"')
+        editableFormOrThrow()
+        tab(direction)
+        return { direction: direction === 1 ? "next" : "prev" }
+      },
+    },
+    {
+      name: "settings.form.cycleEngine",
+      summary: "Switch between URI and credential fields, or cycle the connection engine",
+      run: () => {
+        requireFormKind("connect")
+        cycleEngine()
+        const next = formNow()
+        return {
+          engine: next?.kind === "connect" ? next.engine : null,
+          mode: next?.kind === "connect" ? next.mode : null,
+        }
+      },
+    },
+    {
+      name: "settings.form.clearField",
+      summary: "Clear the active form field",
+      run: () => {
+        editableFormOrThrow()
+        clearField()
+        return { cleared: true }
+      },
+    },
+    {
+      name: "settings.form.toggleTls",
+      summary: "Toggle TLS on the connection form",
+      run: () => {
+        requireFormKind("connect")
+        toggleTls()
+        const next = formNow()
+        return { tls: next?.kind === "connect" ? next.tls === true : false }
+      },
+    },
+    {
+      name: "settings.form.submit",
+      summary: "Submit the open form, creating or updating the project, database, or connection",
+      mutating: true,
+      run: () => {
+        const current = formNow()
+        if (!current) throw new Error("no settings form is open")
+        if (current.kind === "addChoice") addChoiceSubmit()
+        else if (current.kind === "moveChoice") moveChoiceSubmit()
+        else submitForm()
+        return { submitted: true, form: formNow()?.kind ?? null }
+      },
+    },
+    {
+      name: "settings.form.cancel",
+      summary: "Cancel and close the open form",
+      run: () => {
+        cancelForm()
+        return { form: null }
+      },
+    },
+  ]
+
+  useAppController("settings", {
+    snapshot: {
+      items: safeItems,
+      projects: redactAppValue(projects),
+      cursor,
+      selected: safeSelected,
+      pane,
+      activePane,
+      showDetails,
+      expanded,
+      form: safeForm,
+      draft: maskSettingsDraft(draft, field),
+      engine: settings.engine,
+      field,
+      fieldIndex: settings.fieldIndex,
+      fieldCount: settings.fieldCount,
+      testing,
+      completions: [...completions],
+    },
+    actions: settingsActions,
   })
 
   return (

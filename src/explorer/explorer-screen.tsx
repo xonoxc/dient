@@ -56,8 +56,11 @@ import {
   writeSystemClipboard,
 } from "@/ui/clipboard"
 import { ModalSurface } from "@/ui/modal-surface"
-import { formatCell } from "@/table/use-table"
+import { formatCell, type SortState } from "@/table/use-table"
 import { useCommand } from "@/app-context"
+import { useAppController } from "@/app-control/context"
+import { isRecord, type AppActionArgs, type AppActionSpec } from "@/app-control/protocol"
+import type { Connection, ConnectionId, ProjectId } from "@/domain"
 import { buildFinderIndex, type FinderEntry } from "@/finder/finder"
 import { FinderOverlay } from "@/finder/finder-overlay"
 import { RowPreview } from "@/explorer/row-preview"
@@ -126,6 +129,141 @@ const TABLE_PANE = PANEL_ORDER.indexOf("table") + 1
 
 /** Chrome rows the data pane cannot spend on rows. */
 const DATA_PANE_CHROME_ROWS = 7
+
+/* App-operation helpers keep action bodies small and make malformed CLI
+   arguments fail loudly instead of silently doing nothing. */
+const sanitizeConnection = (connection: Connection | undefined): Record<string, unknown> | null => {
+  if (!connection) return null
+  const { password: _password, ...rest } = connection
+  return rest as Record<string, unknown>
+}
+
+const actionString = (args: AppActionArgs, key: string, required = false): string | undefined => {
+  const value = args[key]
+  if (value === undefined || value === null) {
+    if (required) throw new Error(`missing required argument: ${key}`)
+    return undefined
+  }
+  if (typeof value === "string") return value
+  if (typeof value === "number" || typeof value === "boolean") return String(value)
+  throw new Error(`argument "${key}" must be a string`)
+}
+
+const actionNumber = (args: AppActionArgs, key: string, required = false): number | undefined => {
+  const value = args[key]
+  if (value === undefined || value === null) {
+    if (required) throw new Error(`missing required argument: ${key}`)
+    return undefined
+  }
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN
+  if (!Number.isFinite(number)) throw new Error(`argument "${key}" must be a number`)
+  return number
+}
+
+const actionBoolean = (args: AppActionArgs, key: string, fallback = false): boolean => {
+  const value = args[key]
+  if (value === undefined || value === null) return fallback
+  if (typeof value === "boolean") return value
+  if (value === "true" || value === 1 || value === "1") return true
+  if (value === "false" || value === 0 || value === "0") return false
+  throw new Error(`argument "${key}" must be a boolean`)
+}
+
+const actionJson = (args: AppActionArgs, key: string, required = false): unknown => {
+  const value = args[key]
+  if (value === undefined || value === null) {
+    if (required) throw new Error(`missing required argument: ${key}`)
+    return undefined
+  }
+  if (typeof value !== "string") return value
+  try {
+    return JSON.parse(value) as unknown
+  } catch {
+    throw new Error(`argument "${key}" must be valid JSON`)
+  }
+}
+
+const actionRecord = (value: unknown, label: string): Record<string, unknown> => {
+  if (!isRecord(value)) throw new Error(`${label} must be an object`)
+  return value
+}
+
+const actionPanel = (value: string | undefined, fallback?: "sidebar" | "table"): "sidebar" | "table" => {
+  if (value === undefined) {
+    if (fallback !== undefined) return fallback
+    throw new Error(`panel must be "sidebar" or "table"`)
+  }
+  const normalized = value.trim().toLowerCase()
+  if (normalized === "sidebar" || normalized === "1" || normalized === "projects" || normalized === "project") {
+    return "sidebar"
+  }
+  if (normalized === "table" || normalized === "2" || normalized === "data" || normalized === "grid") {
+    return "table"
+  }
+  throw new Error(`panel must be "sidebar" or "table"`)
+}
+
+const actionPosition = (value: string | undefined, required = true): "first" | "last" => {
+  if (value === undefined) {
+    if (required) throw new Error(`position must be "first" or "last"`)
+    return "first"
+  }
+  if (value === "first" || value === "last") return value
+  throw new Error(`position must be "first" or "last"`)
+}
+
+const actionFormat = (args: AppActionArgs): ExportFormat => {
+  const raw = actionString(args, "format", true)!.toLowerCase() as ExportFormat
+  if (!EXPORT_FORMATS.includes(raw)) {
+    throw new Error(`format must be one of: ${EXPORT_FORMATS.join(", ")}`)
+  }
+  return raw
+}
+
+type MoveAliases = {
+  readonly positive: ReadonlyArray<string>
+  readonly negative: ReadonlyArray<string>
+  readonly defaultSign?: 1 | -1
+}
+
+const actionMove = (args: AppActionArgs, aliases: MoveAliases): number => {
+  const delta = actionNumber(args, "delta")
+  const rawCount = actionNumber(args, "count")
+  const count = rawCount === undefined ? 1 : Math.max(1, Math.trunc(rawCount))
+  if (delta !== undefined) {
+    const value = Math.trunc(delta)
+    return value === 0 ? 0 : (value > 0 ? 1 : -1) * Math.abs(value)
+  }
+  const direction = actionString(args, "direction")?.toLowerCase()
+  if (direction === undefined) {
+    if (aliases.defaultSign === undefined) throw new Error("provide direction or delta")
+    return aliases.defaultSign * count
+  }
+  if (aliases.positive.includes(direction)) return count
+  if (aliases.negative.includes(direction)) return -count
+  throw new Error(`unknown direction "${direction}"`)
+}
+
+const actionRows = (args: AppActionArgs, key: string): ReadonlyArray<Record<string, unknown>> => {
+  const raw = actionJson(args, key)
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || raw.some(item => !isRecord(item))) {
+    throw new Error(`argument "${key}" must be an array of row objects`)
+  }
+  return raw as ReadonlyArray<Record<string, unknown>>
+}
+
+const actionIndices = (args: AppActionArgs, key: string): ReadonlyArray<number> | undefined => {
+  const raw = actionJson(args, key)
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw)) throw new Error(`argument "${key}" must be an array of numbers`)
+  return raw.map((value, index) => {
+    const number = typeof value === "number" ? value : Number(value)
+    if (!Number.isFinite(number)) throw new Error(`${key}[${index}] must be a number`)
+    return Math.trunc(number)
+  })
+}
+
 
 export function ExplorerScreen() {
   const theme = useTheme()
@@ -2457,6 +2595,1898 @@ export function ExplorerScreen() {
         explorer.cycleConnection()
         return
     }
+  })
+
+  const activeProject = active
+    ? explorer.sidebar.items.find(
+        node => node.kind === "project" && node.refId === active.database.projectId
+      )?.project ?? null
+    : null
+
+  const pressVimKey = (rawKey: string): void => {
+    const key =
+      rawKey === "up"
+        ? "k"
+        : rawKey === "down"
+          ? "j"
+          : rawKey === "escape" || rawKey === "Escape" || rawKey === "Esc" || rawKey === "\u001b"
+            ? "escape"
+            : rawKey
+    if (key === "gg") {
+      vim.pressKey("g")
+      vim.pressKey("g")
+      return
+    }
+    vim.pressKey(key)
+  }
+
+  const moveGridCursor = (delta: number): void => {
+    if (delta === 0) return
+    const key = delta > 0 ? "j" : "k"
+    for (let step = 0; step < Math.abs(delta); step += 1) vim.pressKey(key)
+  }
+
+  const setGridCursorRow = (row: number): void => {
+    pressVimKey("escape")
+    const rowCount = explorer.table.sortedRows.length
+    if (rowCount === 0) return
+    const target = Math.max(0, Math.min(rowCount - 1, Math.trunc(row)))
+    moveGridCursor(target - vim.cursor)
+  }
+
+  const resolveRowArg = (args: AppActionArgs): Record<string, unknown> => {
+    if (args.row !== undefined) return actionRecord(actionJson(args, "row"), "row")
+    const rawIndex = actionNumber(args, "index")
+    const index = rawIndex === undefined ? vim.cursor : Math.trunc(rawIndex)
+    const row = explorer.table.sortedRows[index]
+    if (!row) throw new Error(`no row at index ${index}`)
+    return row
+  }
+
+  const resolveRowsArg = (args: AppActionArgs): ReadonlyArray<Record<string, unknown>> => {
+    if (args.rows !== undefined) {
+      const rows = actionRows(args, "rows")
+      if (rows.length === 0) throw new Error("rows is empty")
+      return rows
+    }
+    const indices = actionIndices(args, "indices")
+    if (indices !== undefined) {
+      const rows = indices.map(index => {
+        const row = explorer.table.sortedRows[index]
+        if (!row) throw new Error(`no row at index ${index}`)
+        return row
+      })
+      if (rows.length === 0) throw new Error("indices is empty")
+      return rows
+    }
+    const selectionValue = Option.getOrNull(vim.selection)
+    if (actionBoolean(args, "selection", true) && selectionValue !== null) {
+      const range = selectionRange(selectionValue)
+      const rows = explorer.table.sortedRows.slice(range.start, range.end + 1)
+      if (rows.length === 0) throw new Error("no rows in selection")
+      return rows
+    }
+    const row = explorer.table.sortedRows[vim.cursor]
+    if (!row) throw new Error("no row at cursor")
+    return [row]
+  }
+
+  const sqlUpdatesArg = (
+    args: AppActionArgs
+  ): ReadonlyArray<{ readonly column: string; readonly param: unknown }> => {
+    const raw = actionJson(args, "updates", true)
+    if (!Array.isArray(raw)) throw new Error("updates must be an array")
+    return raw.map((entry, index) => {
+      const record = actionRecord(entry, `updates[${index}]`)
+      const column = actionString(record, "column", true)!
+      return { column, param: record.param }
+    })
+  }
+
+  const redisUpdatesArg = (
+    args: AppActionArgs
+  ): ReadonlyArray<{ readonly column: string; readonly param: string }> => {
+    const raw = actionJson(args, "updates", true)
+    if (!Array.isArray(raw)) throw new Error("updates must be an array")
+    return raw.map((entry, index) => {
+      const record = actionRecord(entry, `updates[${index}]`)
+      const column = actionString(record, "column", true)!
+      const value = record.param
+      const param = value === null || value === undefined ? "" : typeof value === "string" ? value : String(value)
+      return { column, param }
+    })
+  }
+
+  const insertStatementsArg = (
+    args: AppActionArgs
+  ): ReadonlyArray<{ readonly sql: string; readonly params: ReadonlyArray<unknown> }> => {
+    let list: Array<unknown>
+    if (args.statements !== undefined) {
+      const raw = actionJson(args, "statements", true)
+      list = Array.isArray(raw) ? raw : [raw]
+    } else if (args.sql !== undefined) {
+      const params = actionJson(args, "params")
+      list = [{ sql: actionString(args, "sql", true)!, params: params ?? [] }]
+    } else {
+      throw new Error("missing required argument: statements")
+    }
+    return list.map((item, index) => {
+      const record = actionRecord(item, `statements[${index}]`)
+      const sql = actionString(record, "sql", true)!
+      const params = record.params
+      if (params !== undefined && !Array.isArray(params)) {
+        throw new Error(`statements[${index}].params must be an array`)
+      }
+      return { sql, params: (params as ReadonlyArray<unknown> | undefined) ?? [] }
+    })
+  }
+
+  const selectedRedisKey = (): string | null => {
+    const view = explorer.redisView
+    if (view?.kind === "key") return explorer.redisInfo?.key ?? view.key ?? explorer.tableName
+    const row = explorer.table.sortedRows[vim.cursor]
+    return row && typeof row.key === "string" ? row.key : null
+  }
+
+  const requireRedis = (): void => {
+    if (!active || active.database.engine !== "redis") throw new Error("not on a Redis connection")
+  }
+
+  const requireFinderOpen = (): void => {
+    if (!finderOpenRef.current) throw new Error("finder is not open")
+  }
+
+  const requireSearchOpen = (): void => {
+    if (!searchOpenRef.current) throw new Error("search is not open")
+  }
+
+  const requireConsoleOpen = (): void => {
+    if (!consoleOpenRef.current) {
+      openConsole()
+      if (!consoleOpenRef.current) throw new Error("no SQL console open")
+    }
+  }
+
+  const createRedisKeyDraft = (args: AppActionArgs): Record<string, unknown> => {
+    requireRedis()
+    let content: string
+    if (args.draft !== undefined) {
+      const rawDraft = args.draft
+      content = typeof rawDraft === "string" ? rawDraft : JSON.stringify(rawDraft)
+    } else {
+      const key = actionString(args, "key", true)!
+      const type = actionString(args, "type", true)!
+      const payload: Record<string, unknown> = {
+        key,
+        type,
+        ttl: actionNumber(args, "ttl") ?? -1,
+      }
+      if (args.value !== undefined) payload.value = args.value
+      if (args.entries !== undefined) payload.entries = actionJson(args, "entries")
+      content = JSON.stringify(payload)
+    }
+    const parsed = parseRedisKeyDraft(content)
+    if (!parsed.ok) throw new Error(parsed.error)
+    explorer.createRedisKey(parsed.draft)
+    return { key: parsed.draft.key, type: parsed.draft.type }
+  }
+
+  /* The public hook type stops at focusOnOpen, but the implementation accepts
+     a table to open once the connection finishes. Keep that capability here
+     without changing the shared explorer hook. */
+  const jumpToConnectionWithTable = (
+    projectId: ProjectId,
+    connectionId: ConnectionId,
+    focusOnOpen?: "sidebar" | "table",
+    tableOnOpen?: string
+  ): void => {
+    const jump = explorer.jumpToConnection as (
+      projectId: ProjectId,
+      connectionId: ConnectionId,
+      focusOnOpen?: "sidebar" | "table",
+      tableOnOpen?: string
+    ) => void
+    jump(projectId, connectionId, focusOnOpen, tableOnOpen)
+  }
+
+  const connectToTarget = async (args: AppActionArgs): Promise<Record<string, unknown>> => {
+    const focusRaw = actionString(args, "focus")
+    const focusTarget = focusRaw === undefined ? undefined : actionPanel(focusRaw)
+    const wantedTable = actionString(args, "table")
+    const wantedId = actionString(args, "connectionId") ?? actionString(args, "id")
+    const wantedDatabase = actionString(args, "database") ?? actionString(args, "name")
+    const wantedProject = actionString(args, "projectId")
+    if (wantedId === undefined && wantedDatabase === undefined) {
+      if (wantedTable !== undefined && active) {
+        explorer.openTable(wantedTable)
+        if (focusTarget !== undefined) setFocus(focusTarget)
+        return {
+          connectionId: active.id,
+          database: active.database.name,
+          table: wantedTable,
+          focus: focusTarget ?? focus,
+          mode: "openTable",
+        }
+      }
+      throw new Error("provide connectionId, database, or table")
+    }
+    const items = explorer.sidebar.items
+    const index = items.findIndex(node => {
+      if (node.kind !== "connection") return false
+      if (wantedProject !== undefined && node.database?.projectId !== wantedProject) return false
+      if (
+        wantedId !== undefined &&
+        node.refId !== wantedId &&
+        node.connection?.id !== wantedId
+      ) {
+        return false
+      }
+      if (
+        wantedDatabase !== undefined &&
+        node.database?.name !== wantedDatabase &&
+        node.database?.id !== wantedDatabase &&
+        node.label !== wantedDatabase
+      ) {
+        return false
+      }
+      return true
+    })
+    if (index >= 0) {
+      const node = items[index]!
+      const projectId = node.database?.projectId ?? node.project?.id
+      if (projectId === undefined) throw new Error("connection has no project")
+      jumpToConnectionWithTable(
+        projectId as ProjectId,
+        node.refId as ConnectionId,
+        focusTarget ?? "sidebar",
+        wantedTable
+      )
+      return {
+        connectionId: node.refId,
+        database: node.database?.name ?? node.label,
+        projectId,
+        table: wantedTable ?? null,
+        focus: focusTarget ?? "sidebar",
+        mode: "jumpToConnection",
+      }
+    }
+    if (wantedId !== undefined) {
+      const found = await Effect.runPromise(
+        configStore.findConnection(wantedId as ConnectionId).pipe(Effect.orElseSucceed(() => null))
+      )
+      if (found !== null) {
+        jumpToConnectionWithTable(
+          found.database.projectId,
+          wantedId as ConnectionId,
+          focusTarget ?? "sidebar",
+          wantedTable
+        )
+        return {
+          connectionId: wantedId,
+          database: found.database.name,
+          projectId: found.database.projectId,
+          table: wantedTable ?? null,
+          focus: focusTarget ?? "sidebar",
+          mode: "jumpToConnection",
+        }
+      }
+    }
+    /* The sidebar may not have loaded a collapsed project yet (or the finder
+       has never expanded it). Walk the config store so a connection can still
+       be found by database name/id or connection id. */
+    const projects = await Effect.runPromise(
+      configStore.listProjects().pipe(Effect.orElseSucceed(() => []))
+    )
+    for (const project of projects) {
+      if (wantedProject !== undefined && project.id !== wantedProject) continue
+      const databases = await Effect.runPromise(
+        configStore.listDatabases(project.id).pipe(Effect.orElseSucceed(() => []))
+      )
+      for (const database of databases) {
+        if (
+          wantedDatabase !== undefined &&
+          database.name !== wantedDatabase &&
+          database.id !== wantedDatabase
+        ) {
+          continue
+        }
+        const connections = await Effect.runPromise(
+          configStore.listConnections(database.id).pipe(Effect.orElseSucceed(() => []))
+        )
+        for (const connection of connections) {
+          if (wantedId !== undefined && connection.id !== wantedId) continue
+          jumpToConnectionWithTable(
+            project.id,
+            connection.id,
+            focusTarget ?? "sidebar",
+            wantedTable
+          )
+          return {
+            connectionId: connection.id,
+            database: database.name,
+            projectId: project.id,
+            table: wantedTable ?? null,
+            focus: focusTarget ?? "sidebar",
+            mode: "jumpToConnection",
+          }
+        }
+      }
+    }
+    throw new Error(`connection not found: ${wantedId ?? wantedDatabase}`)
+  }
+
+  const consoleState = consoleEditorRef.current
+  const textViewerSnapshot = textViewer
+    ? {
+        open: true,
+        kind: textViewer.kind,
+        title: textViewer.kind === "text" ? textViewer.title : "schema",
+        text:
+          textViewer.kind === "text"
+            ? textViewer.text
+            : tableInfo
+              ? (tableInfo.ddl ?? JSON.stringify(tableInfo, null, 2))
+              : null,
+        summary:
+          textViewer.kind === "text"
+            ? textViewer.title
+            : `schema${tableName ? ` · ${tableName}` : ""}`,
+        offset: textViewerOffset,
+        lines: textViewerLines(),
+        maxRows: textViewerMaxRows,
+      }
+    : null
+
+  const explorerSnapshot: Record<string, unknown> = {
+    focus,
+    sidebarVisible,
+    loading,
+    error,
+    readOnly: explorer.readOnly,
+    queryMode: explorer.queryMode,
+    active: active
+      ? {
+          id: active.id,
+          connection: sanitizeConnection(active.connection),
+          database: active.database,
+          project: activeProject,
+        }
+      : null,
+    project: activeProject,
+    statuses: explorer.statuses,
+    tables: explorer.tables,
+    tableName,
+    tableInfo,
+    sidebar: {
+      items: explorer.sidebar.items.map(node => ({
+        id: node.id,
+        kind: node.kind,
+        refId: node.refId,
+        label: node.label,
+        depth: node.depth,
+        expandable: node.expandable,
+        expanded: node.expanded,
+        table: node.table ?? null,
+        database: node.database ?? null,
+        project: node.project ?? null,
+        connection: sanitizeConnection(node.connection),
+      })),
+      cursor: explorer.sidebar.cursor,
+      expanded: [...explorer.sidebar.expanded],
+      loaded: explorer.sidebar.loaded,
+    },
+    columns: explorer.table.columns,
+    rows: explorer.table.sortedRows,
+    sort: explorer.table.sort,
+    activeColumn: explorer.activeColumn,
+    offset: explorer.offset,
+    pageSize: explorer.pageSize,
+    total: explorer.total,
+    hasNextPage: explorer.hasNextPage,
+    hasPrevPage: explorer.hasPrevPage,
+    search: explorer.search,
+    searchCount: explorer.searchCount,
+    lastQueryMs: explorer.lastQueryMs,
+    vim: {
+      cursor: vim.cursor,
+      mode: vim.mode,
+      selection,
+      selectedRange: selectedRange ?? null,
+      selectedCount: selectedCount ?? 0,
+    },
+    cursor: vim.cursor,
+    vimMode: vim.mode,
+    selection,
+    selectedRange: selectedRange ?? null,
+    selectedCount: selectedCount ?? 0,
+    redisView: explorer.redisView,
+    redisInfo: explorer.redisInfo,
+    redisPage: explorer.redisPage,
+    redisKeyspace,
+    redisTextMode,
+    redisStreamMode,
+    redisJsonMode,
+    redisCustomView,
+    redisDetail,
+    redisPageInfo: {
+      offset: explorer.offset,
+      pageSize: explorer.pageSize,
+      total: explorer.total,
+      hasNextPage: explorer.hasNextPage,
+      hasPrevPage: explorer.hasPrevPage,
+    },
+    agentActivity: explorer.agentActivity,
+    previewOpen,
+    viewerOpen,
+    viewerOffset,
+    viewer: {
+      open: viewerOpen,
+      offset: viewerOffset,
+      column: viewerColumn,
+      value: viewerValue,
+      needsExpansion: viewerNeedsExpansion,
+      maxRows: viewerMaxRows,
+    },
+    textViewer: textViewerSnapshot,
+    pendingDelete,
+    consoleOpen,
+    consoleMode: consoleState.mode,
+    consoleText: consoleEditorText(consoleState),
+    console: {
+      open: consoleOpen,
+      mode: consoleState.mode,
+      text: consoleEditorText(consoleState),
+      row: consoleState.buffer.row,
+      col: consoleState.buffer.col,
+      lineCount: consoleState.buffer.lines.length,
+      lines: consoleState.buffer.lines,
+      pending: consoleState.pending,
+      register: consoleState.register,
+      visualAnchor: consoleState.visualAnchor,
+      visualLinewise: consoleState.visualLinewise,
+      undoCount: consoleState.undo.length,
+      redoCount: consoleState.redo.length,
+    },
+    searchOpen: searchOpenRef.current,
+    searchBuffer: searchBuffer.current,
+    searchInput: {
+      open: searchOpenRef.current,
+      buffer: searchBuffer.current,
+      query: explorer.search,
+      matches: explorer.searchCount,
+    },
+    finderOpen,
+    finderQuery,
+    finderCursor,
+    finderMatches,
+    finderLoading,
+    finder: {
+      open: finderOpen,
+      query: finderQuery,
+      cursor: finderCursor,
+      matches: finderMatches,
+      loading: finderLoading,
+    },
+    panelOrder: [...PANEL_ORDER],
+    panels: PANEL_ORDER.map((panel, index) => ({
+      number: index + 1,
+      id: panel,
+      title: panel === "sidebar" ? "projects" : tableName ?? "data",
+      focused: focus === panel,
+      visible: panel === "sidebar" ? sidebarVisible : true,
+    })),
+    panelNumbers: { sidebar: SIDEBAR_PANE, table: TABLE_PANE },
+    editorBusy: editorBusyRef.current,
+    rabbitMq: active?.database.engine === "rabbitmq",
+  }
+
+  const explorerActions: ReadonlyArray<AppActionSpec> = [
+    /* Window, panes, and navigation */
+    {
+      name: "explorer.focusPanel",
+      summary: "Focus the sidebar or data pane, showing the sidebar if needed",
+      args: {
+        panel: { type: "string", required: true, enum: ["sidebar", "table"], description: "Pane to focus" },
+        pane: { type: "string", enum: ["sidebar", "table"], description: "Alias for panel" },
+      },
+      run: args => {
+        const panel = actionPanel(actionString(args, "panel") ?? actionString(args, "pane"))
+        if (panel === "sidebar" && !sidebarVisible) setSidebarVisible(true)
+        setFocus(panel)
+        return { focus: panel }
+      },
+    },
+    {
+      name: "explorer.refresh",
+      summary: "Reload the open table, query result, or Redis key/keyspace",
+      run: () => {
+        refreshCurrent()
+        return { refreshed: true }
+      },
+    },
+    {
+      name: "explorer.refreshCurrent",
+      summary: "Alias for explorer.refresh: reload the current table/key/keyspace",
+      run: () => {
+        refreshCurrent()
+        return { refreshed: true }
+      },
+    },
+    {
+      name: "explorer.cancelQuery",
+      summary: "Cancel the in-flight page load or SQL query",
+      run: () => {
+        explorer.cancelQuery()
+        return { cancelled: true }
+      },
+    },
+    {
+      name: "explorer.openTable",
+      summary: "Open a table in the active connection (or a Redis key)",
+      args: {
+        name: { type: "string", required: true, description: "Table or Redis key name" },
+        table: { type: "string", description: "Alias for name" },
+      },
+      run: args => {
+        const name = actionString(args, "name") ?? actionString(args, "table") ?? actionString(args, "tableName")
+        if (name === undefined) throw new Error("missing required argument: name")
+        explorer.openTable(name)
+        return { table: name }
+      },
+    },
+    {
+      name: "explorer.cycleConnection",
+      summary: "Cycle to the next sidebar connection",
+      run: () => {
+        explorer.cycleConnection()
+        return { cycled: true }
+      },
+    },
+    {
+      name: "explorer.connect",
+      summary: "Connect/jump to a connection by id, database name, or table",
+      args: {
+        connectionId: { type: "string", description: "Connection id to open" },
+        id: { type: "string", description: "Alias for connectionId" },
+        database: { type: "string", description: "Database/connection label to open" },
+        name: { type: "string", description: "Alias for database" },
+        projectId: { type: "string", description: "Restrict match to this project id" },
+        table: { type: "string", description: "Table to open after connecting" },
+        focus: { type: "string", enum: ["sidebar", "table"], description: "Pane to focus after connect" },
+      },
+      run: connectToTarget,
+    },
+    {
+      name: "explorer.jumpToConnection",
+      summary: "Jump to a connection, expanding its project and optionally opening a table",
+      args: {
+        connectionId: { type: "string", description: "Connection id to open" },
+        id: { type: "string", description: "Alias for connectionId" },
+        database: { type: "string", description: "Database/connection label to open" },
+        projectId: { type: "string", description: "Project id containing the connection" },
+        table: { type: "string", description: "Table to open after connecting" },
+        focus: { type: "string", enum: ["sidebar", "table"], description: "Pane to focus after connect" },
+      },
+      run: connectToTarget,
+    },
+    {
+      name: "explorer.openSettings",
+      summary: "Open the settings screen",
+      run: () => {
+        router.setScreen("settings")
+        return { screen: "settings" }
+      },
+    },
+    {
+      name: "explorer.quit",
+      summary: "Exit the application",
+      mutating: true,
+      requiresConfirmation: true,
+      run: () => {
+        router.exit(0)
+        return { exiting: true }
+      },
+    },
+
+    /* Sidebar */
+    {
+      name: "sidebar.show",
+      summary: "Show the sidebar pane",
+      run: () => {
+        setSidebarVisible(true)
+        return { sidebarVisible: true }
+      },
+    },
+    {
+      name: "sidebar.hide",
+      summary: "Hide the sidebar pane",
+      run: () => {
+        if (sidebarVisible) {
+          setSidebarVisible(false)
+          if (focus === "sidebar") setFocus("table")
+        }
+        return { sidebarVisible: false }
+      },
+    },
+    {
+      name: "sidebar.toggle",
+      summary: "Toggle the sidebar pane, or expand/collapse a node when index is given",
+      args: { index: { type: "number", description: "Optional node index; omit to toggle the sidebar pane" } },
+      run: args => {
+        const index = actionNumber(args, "index")
+        if (index !== undefined) {
+          const target = Math.trunc(index)
+          const node = sidebar.itemsRef.current[target]
+          sidebar.toggle(target)
+          return {
+            index: target,
+            expandable: node?.expandable ?? false,
+            expanded: !(node?.expanded ?? false),
+            sidebarVisible,
+          }
+        }
+        toggleSidebar()
+        return { sidebarVisible: !sidebarVisible }
+      },
+    },
+    {
+      name: "sidebar.move",
+      summary: "Move the sidebar cursor up or down",
+      args: {
+        direction: { type: "string", enum: ["up", "down"], description: "Movement direction" },
+        delta: { type: "number", description: "Signed number of rows" },
+        count: { type: "number", description: "Repeat count with direction" },
+      },
+      run: args => {
+        const delta = actionMove(args, { positive: ["down", "j"], negative: ["up", "k"] })
+        for (let step = 0; step < Math.abs(delta); step += 1) sidebar.move(delta > 0 ? 1 : -1)
+        return { cursor: sidebar.cursorRef.current }
+      },
+    },
+    {
+      name: "sidebar.jump",
+      summary: "Move the sidebar cursor to the first or last item",
+      args: { position: { type: "string", required: true, enum: ["first", "last"] } },
+      run: args => {
+        const position = actionPosition(actionString(args, "position"))
+        sidebar.jump(position)
+        return { cursor: sidebar.cursorRef.current }
+      },
+    },
+    {
+      name: "sidebar.toggleNode",
+      summary: "Expand or collapse a sidebar node",
+      args: { index: { type: "number", description: "Node index; defaults to the cursor" } },
+      run: args => {
+        const index = actionNumber(args, "index")
+        const target = index === undefined ? sidebar.cursorRef.current : Math.trunc(index)
+        sidebar.toggle(target)
+        return { index: target }
+      },
+    },
+    {
+      name: "sidebar.open",
+      summary: "Open the sidebar node at an index (expands projects/tables)",
+      args: { index: { type: "number", description: "Node index; defaults to the cursor" } },
+      run: args => {
+        const index = actionNumber(args, "index")
+        const target = index === undefined ? sidebar.cursorRef.current : Math.trunc(index)
+        sidebar.open(target)
+        return { index: target }
+      },
+    },
+    {
+      name: "sidebar.enter",
+      summary: "Activate the sidebar cursor like Enter (toggle active connection, connect, or open table)",
+      args: { index: { type: "number", description: "Optional node index to select first" } },
+      run: args => {
+        const rawIndex = actionNumber(args, "index")
+        if (rawIndex !== undefined) sidebar.goTo(Math.trunc(rawIndex))
+        const cursor = sidebar.cursorRef.current
+        const current = sidebar.itemsRef.current[cursor]
+        if (current?.kind === "connection" && active?.connection.id === current.refId) {
+          sidebar.toggle(cursor)
+          return { action: "toggle", index: cursor }
+        }
+        explorer.selectActive(rawIndex === undefined ? undefined : cursor)
+        return { action: "select", index: cursor }
+      },
+    },
+    {
+      name: "sidebar.select",
+      summary: "Select/connect the sidebar node at the cursor or an explicit index",
+      args: {
+        index: { type: "number", description: "Optional node index" },
+        focus: { type: "string", enum: ["sidebar", "table"], description: "Optional focus after opening a table" },
+      },
+      run: args => {
+        const index = actionNumber(args, "index")
+        const focusRaw = actionString(args, "focus")
+        const focusTarget = focusRaw === undefined ? undefined : actionPanel(focusRaw)
+        explorer.selectActive(index === undefined ? undefined : Math.trunc(index), focusTarget)
+        return { index: index ?? sidebar.cursorRef.current }
+      },
+    },
+    {
+      name: "sidebar.goTo",
+      summary: "Place the sidebar cursor on an index without activating it",
+      args: { index: { type: "number", required: true } },
+      run: args => {
+        const index = Math.trunc(actionNumber(args, "index", true)!)
+        sidebar.goTo(index)
+        return { index: sidebar.cursorRef.current }
+      },
+    },
+    {
+      name: "sidebar.expandProject",
+      summary: "Expand a project and load its databases",
+      args: { projectId: { type: "string", required: true } },
+      run: async args => {
+        const projectId = actionString(args, "projectId", true)!
+        await Effect.runPromise(sidebar.expandProject(projectId as ProjectId))
+        return { projectId }
+      },
+    },
+    {
+      name: "sidebar.expandConnection",
+      summary: "Expand a connection node so its loaded tables are visible",
+      args: { connectionId: { type: "string", required: true } },
+      run: args => {
+        const connectionId = actionString(args, "connectionId", true)!
+        sidebar.expandConnection(connectionId)
+        return { connectionId }
+      },
+    },
+    {
+      name: "sidebar.jumpToConnection",
+      summary: "Jump to a connection, expanding its project and opening an optional table",
+      args: {
+        projectId: { type: "string" },
+        connectionId: { type: "string" },
+        database: { type: "string" },
+        table: { type: "string" },
+        focus: { type: "string", enum: ["sidebar", "table"] },
+      },
+      run: connectToTarget,
+    },
+
+    /* Grid cursor, columns, sort, paging */
+    {
+      name: "explorer.cursor.move",
+      summary: "Move the grid cursor using Vim j/k motions",
+      args: {
+        direction: { type: "string", enum: ["up", "down"] },
+        delta: { type: "number", description: "Signed row offset" },
+        count: { type: "number", description: "Repeat count with direction" },
+      },
+      run: args => {
+        const delta = actionMove(args, { positive: ["down", "j"], negative: ["up", "k"] })
+        moveGridCursor(delta)
+        const last = Math.max(0, explorer.table.sortedRows.length - 1)
+        const cursor = Math.max(0, Math.min(last, vim.cursor + delta))
+        return { cursor }
+      },
+    },
+    {
+      name: "explorer.cursor.jump",
+      summary: "Jump the grid cursor to the first or last row (gg/G)",
+      args: { position: { type: "string", required: true, enum: ["first", "last"] } },
+      run: args => {
+        const position = actionPosition(actionString(args, "position"))
+        if (position === "first") pressVimKey("gg")
+        else pressVimKey("G")
+        return { position }
+      },
+    },
+    {
+      name: "explorer.cursor.reset",
+      summary: "Clear visual selection and reset the grid cursor to a row (default first)",
+      args: { row: { type: "number", description: "Target row index, default 0" } },
+      run: args => {
+        const row = Math.trunc(actionNumber(args, "row") ?? 0)
+        setGridCursorRow(row)
+        return { row }
+      },
+    },
+    {
+      name: "explorer.cursor.set",
+      summary: "Set the grid cursor to a specific row index",
+      args: { row: { type: "number", required: true } },
+      run: args => {
+        const row = Math.trunc(actionNumber(args, "row", true)!)
+        setGridCursorRow(row)
+        return { row }
+      },
+    },
+    {
+      name: "explorer.column.move",
+      summary: "Move the active column cursor left or right",
+      args: {
+        direction: { type: "string", enum: ["left", "right"] },
+        delta: { type: "number" },
+        count: { type: "number" },
+      },
+      run: args => {
+        const delta = actionMove(args, {
+          positive: ["right", "next", "l"],
+          negative: ["left", "previous", "prev", "h"],
+        })
+        explorer.setActiveColumn(current => current + delta)
+        const last = Math.max(0, explorer.table.columns.length - 1)
+        const activeColumn = Math.max(0, Math.min(last, explorer.activeColumn + delta))
+        return { activeColumn }
+      },
+    },
+    {
+      name: "explorer.column.set",
+      summary: "Set the active column cursor by index or column name",
+      args: {
+        index: { type: "number", description: "Zero-based column index" },
+        name: { type: "string", description: "Column name" },
+      },
+      run: args => {
+        const rawIndex = actionNumber(args, "index")
+        const name = actionString(args, "name")
+        if (rawIndex === undefined && name === undefined) throw new Error("provide index or name")
+        let index = rawIndex
+        if (index === undefined) {
+          index = explorer.table.columns.findIndex(column => column.name === name)
+          if (index < 0) throw new Error(`unknown column: ${name}`)
+        }
+        const maxIndex = Math.max(explorer.table.columns.length - 1, 0)
+        const activeColumn = Math.max(0, Math.min(maxIndex, Math.trunc(index)))
+        explorer.setActiveColumn(activeColumn)
+        return { activeColumn }
+      },
+    },
+    {
+      name: "explorer.sort.cycle",
+      summary: "Cycle sorting on the active/next/previous column (] / [)",
+      args: {
+        direction: { type: "string", enum: ["next", "prev"], description: "Sort direction in column order" },
+        dir: { type: "string", enum: ["next", "prev"], description: "Alias for direction" },
+      },
+      run: args => {
+        const direction = actionString(args, "direction") ?? actionString(args, "dir")
+        const step = direction === undefined || direction === "next" ? 1 : direction === "prev" ? -1 : null
+        if (step === null) throw new Error('direction must be "next" or "prev"')
+        cycleSort(step)
+        return { direction: step }
+      },
+    },
+    {
+      name: "explorer.sort.set",
+      summary: "Set the active sort column and direction directly",
+      args: {
+        column: { type: "string", description: "Column name; defaults to the active column" },
+        dir: { type: "string", enum: ["asc", "desc"], description: "Sort direction, default asc" },
+      },
+      run: args => {
+        const columnArg = actionString(args, "column") ?? actionString(args, "name")
+        let column: string
+        if (columnArg === undefined) {
+          const activeCol = explorer.table.columns[Math.min(explorer.activeColumn, Math.max(explorer.table.columns.length - 1, 0))]
+          if (!activeCol) throw new Error("no columns to sort")
+          column = activeCol.name
+        } else {
+          const index = Number(columnArg)
+          const byIndex = Number.isInteger(index) ? explorer.table.columns[Math.trunc(index)] : undefined
+          const byName = explorer.table.columns.find(entry => entry.name === columnArg)
+          const chosen = byName ?? byIndex
+          if (!chosen) throw new Error(`unknown column: ${columnArg}`)
+          column = chosen.name
+        }
+        const dirRaw = (actionString(args, "dir") ?? actionString(args, "direction") ?? "asc").toLowerCase()
+        if (dirRaw !== "asc" && dirRaw !== "desc") throw new Error('dir must be "asc" or "desc"')
+        const next: SortState = { column, dir: dirRaw }
+        explorer.setSort(next)
+        return { sort: next }
+      },
+    },
+    {
+      name: "explorer.sort.clear",
+      summary: "Clear sorting and restore the original row order",
+      run: () => {
+        explorer.setSort(null)
+        return { sort: null }
+      },
+    },
+    {
+      name: "explorer.page.next",
+      summary: "Load the next page of rows (Ctrl+F)",
+      run: () => {
+        explorer.nextPage()
+        return { requested: "next" }
+      },
+    },
+    {
+      name: "explorer.page.prev",
+      summary: "Load the previous page of rows (Ctrl+B)",
+      run: () => {
+        explorer.prevPage()
+        return { requested: "prev" }
+      },
+    },
+    {
+      name: "explorer.page.setSize",
+      summary: "Change the page size (10-5000 rows)",
+      mutating: true,
+      args: { size: { type: "number", required: true, description: "Rows per page, 10..5000" } },
+      run: args => {
+        const size = actionNumber(args, "size", true)!
+        if (!Number.isFinite(size) || size < 10 || size > 5000) {
+          throw new Error("page size must be between 10 and 5000")
+        }
+        explorer.setPageSize(Math.floor(size))
+        toasts.push("info", `page size ${Math.floor(size)}`)
+        return { pageSize: Math.floor(size) }
+      },
+    },
+
+    /* Search */
+    {
+      name: "explorer.search.open",
+      summary: "Open the / row search input",
+      run: () => {
+        openSearch()
+        return { open: true }
+      },
+    },
+    {
+      name: "explorer.search.set",
+      summary: "Set the search query directly (also updates an open buffer)",
+      args: {
+        query: { type: "string", required: true },
+        text: { type: "string", description: "Alias for query" },
+      },
+      run: args => {
+        const query = actionString(args, "query") ?? actionString(args, "text") ?? actionString(args, "q")
+        if (query === undefined) throw new Error("missing required argument: query")
+        searchBuffer.current = query
+        explorer.setSearch(query)
+        bumpSearch(value => value + 1)
+        return { query, matches: explorer.searchCount }
+      },
+    },
+    {
+      name: "explorer.search.type",
+      summary: "Type text into the open / search buffer",
+      args: { text: { type: "string", required: true } },
+      run: args => {
+        requireSearchOpen()
+        const text = actionString(args, "text", true)!
+        searchBuffer.current += text
+        explorer.setSearch(searchBuffer.current)
+        bumpSearch(value => value + 1)
+        return { buffer: searchBuffer.current }
+      },
+    },
+    {
+      name: "explorer.search.backspace",
+      summary: "Delete the last character in the open search buffer",
+      run: () => {
+        requireSearchOpen()
+        searchBuffer.current = searchBuffer.current.slice(0, -1)
+        explorer.setSearch(searchBuffer.current)
+        bumpSearch(value => value + 1)
+        return { buffer: searchBuffer.current }
+      },
+    },
+    {
+      name: "explorer.search.next",
+      summary: "Jump to the next matching row in the active filter (n)",
+      run: () => {
+        if (explorer.search.trim()) pressVimKey("j")
+        return { moved: explorer.search.trim() !== "" }
+      },
+    },
+    {
+      name: "explorer.search.prev",
+      summary: "Jump to the previous matching row in the active filter (N)",
+      run: () => {
+        if (explorer.search.trim()) pressVimKey("k")
+        return { moved: explorer.search.trim() !== "" }
+      },
+    },
+    {
+      name: "explorer.search.close",
+      summary: "Close the search input, committing the buffer by default",
+      args: {
+        commit: { type: "boolean", description: "true keeps the query; false cancels it (default true)" },
+      },
+      run: args => {
+        const commit = actionBoolean(args, "commit", true)
+        if (searchOpenRef.current) {
+          closeSearch(commit)
+          if (!commit) searchBuffer.current = ""
+        } else if (!commit) {
+          searchBuffer.current = ""
+          explorer.setSearch("")
+          bumpSearch(value => value + 1)
+        }
+        return { open: false, query: commit ? searchBuffer.current : "" }
+      },
+    },
+    {
+      name: "explorer.search.clear",
+      summary: "Clear the search filter and close the search input if open",
+      run: () => {
+        if (searchOpenRef.current) closeSearch(false)
+        else {
+          searchBuffer.current = ""
+          explorer.setSearch("")
+          bumpSearch(value => value + 1)
+        }
+        return { query: "" }
+      },
+    },
+
+    /* Overlays: preview, cell viewer, schema and text viewer */
+    {
+      name: "explorer.preview.open",
+      summary: "Open the row preview panel (Enter)",
+      run: () => {
+        setPreviewOpen(true)
+        return { previewOpen: true }
+      },
+    },
+    {
+      name: "explorer.preview.close",
+      summary: "Close the row preview panel",
+      run: () => {
+        setPreviewOpen(false)
+        return { previewOpen: false }
+      },
+    },
+    {
+      name: "explorer.preview.toggle",
+      summary: "Toggle the row preview panel",
+      run: () => {
+        setPreviewOpen(current => !current)
+        return { previewOpen: !previewOpen }
+      },
+    },
+    {
+      name: "explorer.viewer.open",
+      summary: "Open the full-value cell viewer for the active cell (e)",
+      run: () => {
+        /* The human e binding only opens when the cell overflows its column;
+           an explicit action always honors the request for the active cell. */
+        openViewer()
+        setViewerOffset(0)
+        setViewerOpen(true)
+        return { viewerOpen: true }
+      },
+    },
+    {
+      name: "explorer.viewer.close",
+      summary: "Close the full-value cell viewer",
+      run: () => {
+        setViewerOpen(false)
+        return { viewerOpen: false }
+      },
+    },
+    {
+      name: "explorer.viewer.scroll",
+      summary: "Scroll the full-value cell viewer",
+      args: {
+        direction: { type: "string", enum: ["up", "down"] },
+        delta: { type: "number" },
+        count: { type: "number" },
+      },
+      run: args => {
+        const delta = actionMove(args, { positive: ["down", "j"], negative: ["up", "k"] })
+        scrollViewer(delta)
+        return { viewerOffset: viewerOffset + delta }
+      },
+    },
+    {
+      name: "explorer.viewer.jump",
+      summary: "Jump the cell viewer to the first or last lines",
+      args: { position: { type: "string", required: true, enum: ["first", "last"] } },
+      run: args => {
+        jumpViewer(actionPosition(actionString(args, "position")))
+        return { position: actionString(args, "position") }
+      },
+    },
+    {
+      name: "explorer.schema.open",
+      summary: "Open the schema/DDL viewer for the current table (D)",
+      run: () => {
+        openSchema()
+        return { schema: true }
+      },
+    },
+    {
+      name: "explorer.textViewer.open",
+      summary: "Open the plain-text viewer with custom text",
+      args: {
+        title: { type: "string", required: true },
+        text: { type: "string", required: true },
+      },
+      run: args => {
+        openTextViewer(actionString(args, "title", true)!, actionString(args, "text", true)!)
+        return { opened: true }
+      },
+    },
+    {
+      name: "explorer.textViewer.close",
+      summary: "Close the schema or text viewer overlay",
+      run: () => {
+        setTextViewer(null)
+        return { closed: true }
+      },
+    },
+    {
+      name: "explorer.textViewer.scroll",
+      summary: "Scroll the schema or text viewer",
+      args: {
+        direction: { type: "string", enum: ["up", "down"] },
+        delta: { type: "number" },
+        count: { type: "number" },
+      },
+      run: args => {
+        const delta = actionMove(args, { positive: ["down", "j"], negative: ["up", "k"] })
+        scrollTextViewer(delta)
+        return { offset: textViewerOffset + delta }
+      },
+    },
+    {
+      name: "explorer.textViewer.jump",
+      summary: "Jump the schema or text viewer to the first or last lines",
+      args: { position: { type: "string", required: true, enum: ["first", "last"] } },
+      run: args => {
+        jumpTextViewer(actionPosition(actionString(args, "position")))
+        return { position: actionString(args, "position") }
+      },
+    },
+
+    /* Vim mode / visual selection */
+    {
+      name: "explorer.vim.pressKey",
+      summary: "Send a grid Vim key (j/k/g/G/V/v/escape/etc.) through the vim state machine",
+      args: {
+        key: { type: "string", required: true, description: "Vim key such as j, k, g, G, V, escape" },
+        name: { type: "string", description: "Alias for key" },
+      },
+      run: args => {
+        const key = actionString(args, "key") ?? actionString(args, "name")
+        if (key === undefined) throw new Error("missing required argument: key")
+        pressVimKey(key)
+        return { key }
+      },
+    },
+    {
+      name: "explorer.vim.enterVisual",
+      summary: "Enter linewise visual row selection (V)",
+      run: () => {
+        enterVisualMode()
+        return { visual: true }
+      },
+    },
+    {
+      name: "explorer.vim.exitVisual",
+      summary: "Leave visual mode / clear the grid selection",
+      run: () => {
+        vim.pressKey("escape")
+        return { visual: false }
+      },
+    },
+    {
+      name: "explorer.selection.clear",
+      summary: "Clear any active grid selection and pending delete chord",
+      run: () => {
+        clearDelete()
+        vim.pressKey("escape")
+        return { cleared: true }
+      },
+    },
+
+    /* Finder */
+    {
+      name: "explorer.finder.open",
+      summary: "Open the fuzzy finder to jump to a table, database, or project (space)",
+      run: () => {
+        openFinder()
+        return { open: true }
+      },
+    },
+    {
+      name: "explorer.finder.close",
+      summary: "Close the finder",
+      run: () => {
+        closeFinder()
+        return { open: false }
+      },
+    },
+    {
+      name: "explorer.finder.setQuery",
+      summary: "Replace the finder query",
+      args: {
+        query: { type: "string", required: true },
+        text: { type: "string", description: "Alias for query" },
+      },
+      run: args => {
+        requireFinderOpen()
+        const query = actionString(args, "query") ?? actionString(args, "text")
+        if (query === undefined) throw new Error("missing required argument: query")
+        finderQueryRef.current = query
+        setFinderQuery(query)
+        setFinderCursor(0)
+        return { query }
+      },
+    },
+    {
+      name: "explorer.finder.type",
+      summary: "Append text to the finder query",
+      args: { text: { type: "string", required: true } },
+      run: args => {
+        requireFinderOpen()
+        const text = actionString(args, "text", true)!
+        finderQueryRef.current += text
+        setFinderQuery(finderQueryRef.current)
+        setFinderCursor(0)
+        return { query: finderQueryRef.current }
+      },
+    },
+    {
+      name: "explorer.finder.backspace",
+      summary: "Delete the last character of the finder query",
+      run: () => {
+        requireFinderOpen()
+        finderQueryRef.current = finderQueryRef.current.slice(0, -1)
+        setFinderQuery(finderQueryRef.current)
+        setFinderCursor(0)
+        return { query: finderQueryRef.current }
+      },
+    },
+    {
+      name: "explorer.finder.move",
+      summary: "Move the finder cursor up or down",
+      args: {
+        direction: { type: "string", enum: ["up", "down"] },
+        delta: { type: "number" },
+        count: { type: "number" },
+      },
+      run: args => {
+        requireFinderOpen()
+        if (finderMatches.length === 0) return { cursor: 0 }
+        const delta = actionMove(args, {
+          positive: ["down", "next"],
+          negative: ["up", "previous", "prev"],
+          defaultSign: 1,
+        })
+        const step: -1 | 1 = delta >= 0 ? 1 : -1
+        for (let index = 0; index < Math.abs(delta); index += 1) finderMove(step)
+        return { delta }
+      },
+    },
+    {
+      name: "explorer.finder.enter",
+      summary: "Activate the highlighted finder match (jump)",
+      run: () => {
+        requireFinderOpen()
+        jumpFinder()
+        return { jumped: true }
+      },
+    },
+    {
+      name: "explorer.finder.jump",
+      summary: "Alias for explorer.finder.enter: activate the highlighted match",
+      run: () => {
+        requireFinderOpen()
+        jumpFinder()
+        return { jumped: true }
+      },
+    },
+
+    /* SQL console */
+    {
+      name: "explorer.console.open",
+      summary: "Open the SQL console (Q)",
+      run: () => {
+        openConsole()
+        return { open: consoleOpenRef.current }
+      },
+    },
+    {
+      name: "explorer.console.close",
+      summary: "Close the SQL console and flush its draft",
+      run: () => {
+        if (consoleOpenRef.current) closeConsole()
+        return { open: false }
+      },
+    },
+    {
+      name: "explorer.console.setText",
+      summary: "Replace the SQL console buffer",
+      args: {
+        text: { type: "string", required: true },
+        mode: { type: "string", enum: ["normal", "insert", "visual"], description: "Optional editor mode" },
+      },
+      run: args => {
+        requireConsoleOpen()
+        const text = actionString(args, "text", true)!
+        const rawMode = actionString(args, "mode")
+        let mode: "normal" | "insert" | "visual" | undefined
+        if (rawMode !== undefined) {
+          if (rawMode !== "normal" && rawMode !== "insert" && rawMode !== "visual") {
+            throw new Error("mode must be normal, insert, or visual")
+          }
+          mode = rawMode
+        }
+        applyConsoleEditor(replaceConsoleEditorText(consoleEditorRef.current, text, mode))
+        return { text }
+      },
+    },
+    {
+      name: "explorer.console.type",
+      summary: "Insert text into the SQL console buffer",
+      args: { text: { type: "string", required: true } },
+      run: args => {
+        requireConsoleOpen()
+        const text = actionString(args, "text", true)!
+        applyConsoleEditor(pasteConsoleEditorText(consoleEditorRef.current, text))
+        return { text, length: consoleEditorText(consoleEditorRef.current).length }
+      },
+    },
+    {
+      name: "explorer.console.backspace",
+      summary: "Backspace in the SQL console using its current mode",
+      run: () => {
+        requireConsoleOpen()
+        handleTextKey({ name: "backspace" })
+        return { text: consoleEditorText(consoleEditorRef.current) }
+      },
+    },
+    {
+      name: "explorer.console.run",
+      summary: "Run the SQL currently in the console and close it (Ctrl+Enter)",
+      mutating: true,
+      run: () => {
+        requireConsoleOpen()
+        runConsole()
+        return { ran: true }
+      },
+    },
+    {
+      name: "explorer.console.execute",
+      summary: "Execute SQL directly against the active connection (closing the console if open)",
+      mutating: true,
+      args: { sql: { type: "string", required: true } },
+      run: args => {
+        const sql = actionString(args, "sql", true)!
+        if (consoleOpenRef.current) closeConsole()
+        explorer.runQuery(sql)
+        return { sql }
+      },
+    },
+    {
+      name: "explorer.console.history",
+      summary: "Recall previous/older or next/newer SQL console history",
+      args: {
+        direction: {
+          type: "string",
+          enum: ["older", "newer", "prev", "next"],
+          description: "older/prev or newer/next (default older); numeric -1/1 also accepted",
+        },
+        delta: { type: "number", description: "Alias for direction: -1 older, 1 newer" },
+        count: { type: "number", description: "Number of steps (default 1)" },
+      },
+      run: args => {
+        requireConsoleOpen()
+        const raw = args.direction ?? args.delta
+        let direction: -1 | 1
+        if (raw === undefined || raw === null) direction = -1
+        else if (typeof raw === "number") direction = raw > 0 ? 1 : -1
+        else {
+          const normalized = String(raw).trim().toLowerCase()
+          if (normalized === "newer" || normalized === "next" || normalized === "1" || normalized === "forward") {
+            direction = 1
+          } else if (normalized === "older" || normalized === "prev" || normalized === "previous" || normalized === "-1" || normalized === "back") {
+            direction = -1
+          } else {
+            throw new Error('direction must be "older" or "newer"')
+          }
+        }
+        const count = Math.max(1, Math.min(100, Math.trunc(actionNumber(args, "count") ?? 1)))
+        for (let step = 0; step < count; step += 1) recallHistory(direction)
+        return { direction: direction === 1 ? "newer" : "older", steps: count }
+      },
+    },
+    {
+      name: "explorer.console.externalEditor",
+      summary: "Open the SQL console buffer in $EDITOR (Ctrl+E)",
+      run: () => {
+        requireConsoleOpen()
+        editConsoleInEditor()
+        return { opened: true }
+      },
+    },
+    {
+      name: "explorer.console.key",
+      summary: "Send a routed key event to the open console (or its text owner)",
+      args: {
+        name: { type: "string", required: true, description: "Key name such as escape, return, p, v" },
+        key: { type: "string", description: "Alias for name" },
+        ctrl: { type: "boolean" },
+        meta: { type: "boolean" },
+        shift: { type: "boolean" },
+        option: { type: "boolean" },
+      },
+      run: args => {
+        requireConsoleOpen()
+        const name = actionString(args, "name") ?? actionString(args, "key")
+        if (name === undefined) throw new Error("missing required argument: name")
+        const event: RoutedKey = {
+          name,
+          ctrl: actionBoolean(args, "ctrl"),
+          meta: actionBoolean(args, "meta"),
+          shift: actionBoolean(args, "shift"),
+          option: actionBoolean(args, "option"),
+        }
+        const handled = handleTextKey(event)
+        return { handled }
+      },
+    },
+
+    /* SQL row/table data operations and file I/O */
+    {
+      name: "explorer.row.edit",
+      summary: "Edit the current row through the human $EDITOR flow (i)",
+      mutating: true,
+      run: () => {
+        editCurrentRow()
+        return { opened: true }
+      },
+    },
+    {
+      name: "explorer.row.insert",
+      summary: "Open the insert-row $EDITOR form (o)",
+      mutating: true,
+      run: () => {
+        insertCurrentRow(false)
+        return { opened: true }
+      },
+    },
+    {
+      name: "explorer.row.duplicate",
+      summary: "Open the duplicate-row $EDITOR form pre-filled from the cursor row (O)",
+      mutating: true,
+      run: () => {
+        insertCurrentRow(true)
+        return { opened: true }
+      },
+    },
+    {
+      name: "explorer.row.delete",
+      summary: "Delete one row from the open table via explorer.deleteRows",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        index: { type: "number", description: "Row index; defaults to the cursor" },
+        row: { type: "json", description: "Row object to delete" },
+      },
+      run: args => {
+        const row = resolveRowArg(args)
+        explorer.deleteRows([row])
+        return { requested: 1 }
+      },
+    },
+    {
+      name: "explorer.rows.delete",
+      summary: "Delete rows from the open table via explorer.deleteRows",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        rows: { type: "json", description: "Array of row objects" },
+        indices: { type: "json", description: "Array of row indices" },
+        selection: { type: "boolean", description: "Use the visual selection if no rows/indices are given" },
+      },
+      run: args => {
+        const rows = resolveRowsArg(args)
+        explorer.deleteRows(rows)
+        return { requested: rows.length }
+      },
+    },
+    {
+      name: "explorer.row.save",
+      summary: "Save changed columns of a row through explorer.saveRow",
+      mutating: true,
+      args: {
+        row: { type: "json", description: "Row object; defaults to the cursor row" },
+        updates: { type: "json", required: true, description: "Array of {column, param}" },
+      },
+      run: args => {
+        const row = resolveRowArg(args)
+        const updates = sqlUpdatesArg(args)
+        explorer.saveRow(row, updates)
+        return { updates: updates.length }
+      },
+    },
+    {
+      name: "explorer.rows.insert",
+      summary: "Insert one or more parameterized rows via explorer.insertRows",
+      mutating: true,
+      args: {
+        statements: { type: "json", description: "Array of {sql, params}" },
+        sql: { type: "string", description: "Single parameterized SQL statement" },
+        params: { type: "json", description: "Parameters for sql (array)" },
+      },
+      run: args => {
+        const statements = insertStatementsArg(args)
+        explorer.insertRows(statements)
+        return { statements: statements.length }
+      },
+    },
+    {
+      name: "explorer.query.run",
+      summary: "Run ad-hoc SQL and show the result grid",
+      mutating: true,
+      args: { sql: { type: "string", required: true } },
+      run: args => {
+        const sql = actionString(args, "sql", true)!
+        explorer.runQuery(sql)
+        return { sql }
+      },
+    },
+    {
+      name: "explorer.export",
+      summary: "Export the current result page to a file",
+      mutating: true,
+      args: {
+        format: { type: "string", required: true, enum: [...EXPORT_FORMATS] },
+        target: { type: "string", description: "Output file path" },
+        path: { type: "string", description: "Alias for target" },
+      },
+      run: args => {
+        const format = actionFormat(args)
+        const target = actionString(args, "target") ?? actionString(args, "path")
+        exportCurrent(format, target)
+        return { format, target: target ?? null }
+      },
+    },
+    {
+      name: "explorer.importCsv",
+      summary: "Import CSV rows from a file into the open table",
+      mutating: true,
+      args: {
+        path: { type: "string", required: true },
+        file: { type: "string", description: "Alias for path" },
+      },
+      run: args => {
+        const path = actionString(args, "path") ?? actionString(args, "file")
+        if (path === undefined) throw new Error("missing required argument: path")
+        importCsvFile(path)
+        return { path }
+      },
+    },
+    {
+      name: "explorer.copy.rows",
+      summary: "Copy the current selection or cursor row as Markdown (y)",
+      run: () => {
+        copyRows()
+        return { copied: true }
+      },
+    },
+    {
+      name: "explorer.copy.rowsAs",
+      summary: "Copy the current selection or cursor row in a data format",
+      args: {
+        format: { type: "string", required: true, enum: [...EXPORT_FORMATS] },
+      },
+      run: args => {
+        copyRowsAs(actionFormat(args))
+        return { copied: true }
+      },
+    },
+    {
+      name: "explorer.copy.activeCell",
+      summary: "Copy the active field's full value (y in preview/viewer)",
+      run: () => {
+        copyActiveCell()
+        return { copied: true }
+      },
+    },
+    {
+      name: "explorer.copy.previewRow",
+      summary: "Copy the previewed row as a padded Markdown table (Y in preview)",
+      run: () => {
+        copyPreviewRow()
+        return { copied: true }
+      },
+    },
+    {
+      name: "explorer.copy.textViewer",
+      summary: "Copy the schema/DDL or plain-text viewer document (y in viewer)",
+      run: () => {
+        copyTextViewer()
+        return { copied: true }
+      },
+    },
+    {
+      name: "explorer.showLogs",
+      summary: "Open the error log in the text viewer (:logs)",
+      run: () => {
+        showLogs()
+        return { opened: true }
+      },
+    },
+    {
+      name: "explorer.showHistory",
+      summary: "Open this connection's query history in the text viewer (:history)",
+      run: () => {
+        showHistory()
+        return { opened: true }
+      },
+    },
+
+    /* Redis */
+    {
+      name: "redis.openKeyspace",
+      summary: "Open the Redis keyspace browser",
+      run: () => {
+        requireRedis()
+        explorer.openTable("keys")
+        return { view: "keys" }
+      },
+    },
+    {
+      name: "redis.openKey",
+      summary: "Open a Redis key's value view",
+      args: {
+        key: { type: "string", required: true },
+        name: { type: "string", description: "Alias for key" },
+      },
+      run: args => {
+        requireRedis()
+        const key = actionString(args, "key") ?? actionString(args, "name")
+        if (key === undefined) throw new Error("missing required argument: key")
+        explorer.openRedisKey(key)
+        return { key }
+      },
+    },
+    {
+      name: "redis.scroll",
+      summary: "Scroll a Redis string/JSON value or stream panel",
+      args: {
+        direction: { type: "string", enum: ["up", "down"], description: "Scroll direction" },
+        delta: { type: "number", description: "Signed line delta" },
+        count: { type: "number", description: "Repeat count with direction" },
+      },
+      run: args => {
+        requireRedis()
+        const delta = actionMove(args, { positive: ["down", "j"], negative: ["up", "k"], defaultSign: 1 })
+        scrollRedis(delta)
+        return { delta }
+      },
+    },
+    {
+      name: "redis.jump",
+      summary: "Jump a Redis string/JSON value or stream panel to the first or last line",
+      args: { position: { type: "string", required: true, enum: ["first", "last"] } },
+      run: args => {
+        requireRedis()
+        const position = actionPosition(actionString(args, "position"))
+        jumpRedis(position)
+        return { position }
+      },
+    },
+    {
+      name: "redis.backToKeys",
+      summary: "Return from an open Redis key to the keyspace browser (Esc)",
+      run: () => {
+        requireRedis()
+        explorer.backToRedisKeys()
+        return { view: "keys" }
+      },
+    },
+    {
+      name: "redis.renameKey",
+      summary: "Rename a Redis key",
+      mutating: true,
+      args: {
+        oldKey: { type: "string", description: "Existing key; defaults to the open/selected key" },
+        key: { type: "string", description: "Alias for oldKey" },
+        newKey: { type: "string", required: true },
+      },
+      run: args => {
+        requireRedis()
+        const oldKey = actionString(args, "oldKey") ?? actionString(args, "key") ?? selectedRedisKey()
+        if (oldKey === null) throw new Error("no Redis key selected")
+        const newKey = actionString(args, "newKey", true)!
+        explorer.renameRedisKey(oldKey, newKey)
+        return { oldKey, newKey }
+      },
+    },
+    {
+      name: "redis.createKeyDraft",
+      summary: "Create a Redis key from a structured draft or JSON string",
+      mutating: true,
+      args: {
+        draft: { type: "json", description: "Draft object or JSON string matching the create form" },
+        key: { type: "string", description: "Key name when not passing draft" },
+        type: { type: "string", enum: ["string", "hash", "list", "set", "zset"] },
+        value: { type: "string", description: "String value for type=string" },
+        entries: { type: "json", description: "Entries for collection types" },
+        ttl: { type: "number", description: "TTL seconds, -1 for no expiry" },
+      },
+      run: createRedisKeyDraft,
+    },
+    {
+      name: "redis.setTtl",
+      summary: "Set or clear a Redis key's expiry",
+      mutating: true,
+      args: {
+        key: { type: "string", description: "Key name; defaults to the open/selected key" },
+        ttl: { type: "number", required: true, description: "Seconds, or -1 to persist" },
+      },
+      run: args => {
+        requireRedis()
+        const key = actionString(args, "key") ?? selectedRedisKey()
+        if (key === null) throw new Error("no Redis key selected")
+        const ttl = actionNumber(args, "ttl", true)!
+        if (!Number.isInteger(ttl) || ttl < -1 || ttl === 0) {
+          throw new Error("ttl must be an integer: -1 or a positive number of seconds")
+        }
+        explorer.setRedisTtl(key, ttl)
+        return { key, ttl }
+      },
+    },
+    {
+      name: "redis.deleteKey",
+      summary: "Delete a Redis key",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        key: { type: "string", description: "Key name; defaults to the open/selected key" },
+        name: { type: "string", description: "Alias for key" },
+      },
+      run: args => {
+        requireRedis()
+        const explicit = actionString(args, "key") ?? actionString(args, "name")
+        if (explicit !== undefined) {
+          explorer.deleteRedisKeyByName(explicit)
+          return { key: explicit }
+        }
+        const view = explorer.redisView
+        if (view?.kind === "key") {
+          const key = explorer.redisInfo?.key ?? view.key
+          explorer.deleteRedisKey()
+          return { key }
+        }
+        const selected = selectedRedisKey()
+        if (selected === null) throw new Error("no Redis key selected")
+        explorer.deleteRedisKeyByName(selected)
+        return { key: selected }
+      },
+    },
+    {
+      name: "redis.deleteRows",
+      summary: "Delete Redis collection rows or selected keys from the keyspace",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        rows: { type: "json", description: "Array of row objects" },
+        indices: { type: "json", description: "Array of row indices" },
+        selection: { type: "boolean", description: "Use the visual selection if no rows/indices are given" },
+      },
+      run: args => {
+        requireRedis()
+        const rows = resolveRowsArg(args)
+        explorer.deleteRedisRows(rows)
+        return { requested: rows.length }
+      },
+    },
+    {
+      name: "redis.saveText",
+      summary: "Save a string/JSON Redis value",
+      mutating: true,
+      args: { text: { type: "string", required: true } },
+      run: args => {
+        requireRedis()
+        const text = actionString(args, "text", true)!
+        explorer.saveRedisText(text)
+        return { saved: true }
+      },
+    },
+    {
+      name: "redis.saveRow",
+      summary: "Save changed fields of a Redis collection row",
+      mutating: true,
+      args: {
+        row: { type: "json", description: "Row object; defaults to the cursor row" },
+        updates: { type: "json", required: true, description: "Array of {column, param}" },
+      },
+      run: args => {
+        requireRedis()
+        const row = resolveRowArg(args)
+        const updates = redisUpdatesArg(args)
+        explorer.saveRedisRow(row, updates)
+        return { updates: updates.length }
+      },
+    },
+    {
+      name: "redis.command",
+      summary: "Run a raw Redis command and show its reply in the text viewer",
+      mutating: true,
+      args: {
+        command: { type: "string", required: true, description: "Redis command line" },
+        line: { type: "string", description: "Alias for command" },
+      },
+      run: args => {
+        requireRedis()
+        const line = actionString(args, "command") ?? actionString(args, "line")
+        if (line === undefined) throw new Error("missing required argument: command")
+        explorer.runRedisCommand(line, openTextViewer)
+        return { command: line }
+      },
+    },
+    {
+      name: "redis.copyValue",
+      summary: "Copy the whole Redis string/JSON value or stream entries (y)",
+      run: () => {
+        requireRedis()
+        copyRedisCustomView()
+        return { copied: true }
+      },
+    },
+    {
+      name: "redis.edit",
+      summary: "Open the human edit flow for the current Redis key/value/row (i)",
+      mutating: true,
+      run: () => {
+        requireRedis()
+        editCurrentRow()
+        return { opened: true }
+      },
+    },
+    {
+      name: "redis.editTtl",
+      summary: "Open the human TTL editor for the selected/open Redis key (T)",
+      mutating: true,
+      run: () => {
+        requireRedis()
+        editRedisTtl()
+        return { opened: true }
+      },
+    },
+    {
+      name: "redis.createKey",
+      summary: "Create a Redis key from a draft (or open the new-key editor if no draft is given)",
+      mutating: true,
+      args: {
+        draft: { type: "json", description: "Draft object or JSON string matching the create form" },
+        key: { type: "string", description: "Key name when creating directly" },
+        type: { type: "string", enum: ["string", "hash", "list", "set", "zset"] },
+        value: { type: "string", description: "String value for type=string" },
+        entries: { type: "json", description: "Entries for collection types" },
+        ttl: { type: "number", description: "TTL seconds, -1 for no expiry" },
+      },
+      run: args => {
+        requireRedis()
+        if (args.draft === undefined && args.key === undefined && args.type === undefined) {
+          createRedisKey()
+          return { opened: true }
+        }
+        return createRedisKeyDraft(args)
+      },
+    },
+    {
+      name: "redis.createKeyEditor",
+      summary: "Open the human new-key JSON editor in the keyspace (a)",
+      mutating: true,
+      run: () => {
+        requireRedis()
+        createRedisKey()
+        return { opened: true }
+      },
+    },
+  ]
+
+  useAppController("explorer", {
+    snapshot: explorerSnapshot,
+    actions: explorerActions,
   })
 
   return (

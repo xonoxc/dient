@@ -109,6 +109,51 @@ export interface ConfigChangeMarker {
   readonly dataVersion: number
   /** Highest activity-log id, used to find CLI data operations. */
   readonly activityId: number
+  /** Business-table mutation counter minus this store instance's own local
+      mutations. App-control session/command writes never touch this counter. */
+  readonly configVersion: number
+}
+
+export interface AppSessionRecord {
+  readonly sessionId: string
+  readonly pid: number
+  readonly startedAt: string
+  readonly updatedAt: string
+  readonly screen: string | null
+  readonly snapshot: Record<string, unknown>
+}
+
+export interface PublishAppSessionInput {
+  readonly sessionId: string
+  readonly pid: number
+  readonly screen: string | null
+  readonly snapshot: Record<string, unknown>
+}
+
+export type AppCommandStatus = "pending" | "done" | "failed"
+
+export interface AppCommandRecord {
+  readonly id: number
+  readonly sessionId: string
+  readonly action: string
+  readonly args: Record<string, unknown>
+  readonly status: AppCommandStatus
+  readonly result: unknown
+  readonly error: string | null
+  readonly createdAt: string
+  readonly completedAt: string | null
+}
+
+export interface EnqueueAppCommandInput {
+  readonly sessionId: string
+  readonly action: string
+  readonly args: Record<string, unknown>
+}
+
+export interface CompleteAppCommandInput {
+  readonly status: "done" | "failed"
+  readonly result?: unknown
+  readonly error?: string
 }
 
 export interface ConfigStoreService {
@@ -157,6 +202,22 @@ export interface ConfigStoreService {
   >
   readonly setSetting: (key: string, value: string) => Effect.Effect<void, ConfigError>
   readonly deleteSetting: (key: string) => Effect.Effect<void, ConfigError>
+
+  /** Publish/refresh a running TUI session snapshot. */
+  readonly publishAppSession: (input: PublishAppSessionInput) => Effect.Effect<void, ConfigError>
+  readonly getAppSession: (sessionId: string) => Effect.Effect<AppSessionRecord | null, ConfigError>
+  /** Sessions ordered by most recent heartbeat; defaults to the last 15s. */
+  readonly listAppSessions: (maxAgeMs?: number) => Effect.Effect<ReadonlyArray<AppSessionRecord>, ConfigError>
+  readonly getLatestAppSession: (maxAgeMs?: number) => Effect.Effect<AppSessionRecord | null, ConfigError>
+  readonly removeAppSession: (sessionId: string) => Effect.Effect<void, ConfigError>
+
+  readonly enqueueAppCommand: (input: EnqueueAppCommandInput) => Effect.Effect<AppCommandRecord, ConfigError>
+  readonly getAppCommand: (id: number) => Effect.Effect<AppCommandRecord | null, ConfigError>
+  readonly listPendingAppCommands: (
+    sessionId: string,
+    limit?: number
+  ) => Effect.Effect<ReadonlyArray<AppCommandRecord>, ConfigError>
+  readonly completeAppCommand: (id: number, input: CompleteAppCommandInput) => Effect.Effect<void, ConfigError>
 }
 
 export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreService>()("ConfigStore") {}
@@ -241,13 +302,25 @@ const connectionFields = (input: Record<string, unknown>): Record<string, unknow
   return fields
 }
 
-const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => ({
+const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => {
+  /* Every logical business mutation increments config_state, and this store
+     remembers its own increments. getChangeMarker subtracts them, which makes
+     local edits invisible to external-sync polling while another process's
+     writes still move the effective counter. */
+  let localConfigVersion = 0
+  const bumpConfigVersion = (): Effect.Effect<void, unknown> =>
+    sql`UPDATE config_state SET value = value + 1 WHERE key = 'business_mutations'`.pipe(
+      Effect.tap(() => Effect.sync(() => { localConfigVersion += 1 }))
+    )
+
+  return {
   createProject: ({ name }) =>
     onError(
       Effect.gen(function* () {
         const id = yield* newId<ProjectId>()
         const project: Project = { id, name }
         yield* sql`INSERT INTO projects ${sql.insert(project)}`
+        yield* bumpConfigVersion()
         return project
       })
     ),
@@ -264,6 +337,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
     onError(
       Effect.gen(function* () {
         yield* sql`UPDATE projects SET ${sql.update({ name })} WHERE id = ${id}`
+        yield* bumpConfigVersion()
         return { id, name } as Project
       })
     ),
@@ -273,6 +347,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
       Effect.gen(function* () {
         /* Foreign-key cascade removes this project's databases and connections. */
         yield* sql`DELETE FROM projects WHERE id = ${id}`
+        yield* bumpConfigVersion()
       })
     ),
 
@@ -282,6 +357,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
         const id = yield* newId<DatabaseId>()
         const database: Database = { id, ...input }
         yield* sql`INSERT INTO databases ${sql.insert(database)}`
+        yield* bumpConfigVersion()
         return database
       })
     ),
@@ -301,6 +377,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
         /* Skip the UPDATE when nothing changed; always return the stored row. */
         if (Object.keys(input).length > 0) {
           yield* sql`UPDATE databases SET ${sql.update(compact(input as Record<string, unknown>))} WHERE id = ${id}`
+          yield* bumpConfigVersion()
         }
         const rows = yield* sql`SELECT id, project_id, name, engine FROM databases WHERE id = ${id}`
         return decodeDatabase(rows[0]!)
@@ -312,6 +389,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
       Effect.gen(function* () {
         /* Cascade removes this database's connections as well. */
         yield* sql`DELETE FROM databases WHERE id = ${id}`
+        yield* bumpConfigVersion()
       })
     ),
 
@@ -324,6 +402,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
           ...connectionFields(input as unknown as Record<string, unknown>),
         }
         yield* sql`INSERT INTO connections ${sql.insert(fields)}`
+        yield* bumpConfigVersion()
         return decodeConnection(fields)
       })
     ),
@@ -343,6 +422,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
         const fields = connectionFields(input as Record<string, unknown>)
         if (Object.keys(fields).length > 0) {
           yield* sql`UPDATE connections SET ${sql.update(fields)} WHERE id = ${id}`
+          yield* bumpConfigVersion()
         }
         const rows =
           yield* sql`SELECT id, database_id, host, port, user, password, filename, default_database, tls, tls_ca, tls_cert, tls_key, tls_reject_unauthorized, read_only, query_timeout_ms FROM connections WHERE id = ${id}`
@@ -354,6 +434,7 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
     onError(
       Effect.gen(function* () {
         yield* sql`DELETE FROM connections WHERE id = ${id}`
+        yield* bumpConfigVersion()
       })
     ),
 
@@ -419,20 +500,31 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
               SELECT id FROM query_history WHERE connection_id = ${connectionId} ORDER BY id DESC LIMIT 200
             )
         `
+        yield* bumpConfigVersion()
       })
     ),
 
   clearQueryHistory: connectionId =>
-    onError(sql`DELETE FROM query_history WHERE connection_id = ${connectionId}`),
+    onError(
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM query_history WHERE connection_id = ${connectionId}`
+        yield* bumpConfigVersion()
+      })
+    ),
 
   getChangeMarker: () =>
     onError(
       Effect.gen(function* () {
         const versionRows = yield* sql`PRAGMA data_version`
         const activityRows = yield* sql`SELECT COALESCE(MAX(id), 0) AS activity_id FROM activity_log`
+        const configRows = yield* sql`SELECT value FROM config_state WHERE key = 'business_mutations'`
+        const rawConfigVersion = Number(
+          (configRows[0] as { value?: number } | undefined)?.value ?? 0
+        )
         return {
           dataVersion: Number((versionRows[0] as { dataVersion?: number } | undefined)?.dataVersion ?? 0),
           activityId: Number((activityRows[0] as { activityId?: number } | undefined)?.activityId ?? 0),
+          configVersion: Math.max(0, rawConfigVersion - localConfigVersion),
         }
       })
     ),
@@ -496,8 +588,189 @@ const makeConfigStore = (sql: SqliteClient.SqliteClient): ConfigStoreService => 
     ),
 
   setSetting: (key, value) =>
-    onError(sql`INSERT INTO settings ${sql.insert({ key, value })} ON CONFLICT(key) DO UPDATE SET value = excluded.value`),
+    onError(
+      Effect.gen(function* () {
+        yield* sql`INSERT INTO settings ${sql.insert({ key, value })} ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+        yield* bumpConfigVersion()
+      })
+    ),
 
   deleteSetting: key =>
-    onError(sql`DELETE FROM settings WHERE key = ${key}`),
+    onError(
+      Effect.gen(function* () {
+        yield* sql`DELETE FROM settings WHERE key = ${key}`
+        yield* bumpConfigVersion()
+      })
+    ),
+
+  publishAppSession: input =>
+    onError(
+      Effect.gen(function* () {
+        const now = new Date().toISOString()
+        const snapshot = JSON.stringify(input.snapshot)
+        yield* sql`
+          INSERT INTO app_sessions (session_id, pid, started_at, updated_at, screen, snapshot)
+          VALUES (${input.sessionId}, ${input.pid}, ${now}, ${now}, ${input.screen}, ${snapshot})
+          ON CONFLICT(session_id) DO UPDATE SET
+            pid = excluded.pid,
+            updated_at = excluded.updated_at,
+            screen = excluded.screen,
+            snapshot = excluded.snapshot
+        `
+      })
+    ),
+
+  getAppSession: sessionId =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`
+          SELECT session_id, pid, started_at, updated_at, screen, snapshot
+          FROM app_sessions WHERE session_id = ${sessionId}
+        `
+        return rows[0] ? decodeAppSessionRow(rows[0]) : null
+      })
+    ),
+
+  listAppSessions: (maxAgeMs = 15_000) =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`
+          SELECT session_id, pid, started_at, updated_at, screen, snapshot
+          FROM app_sessions ORDER BY updated_at DESC
+        `
+        const cutoff = maxAgeMs < 0 ? Number.POSITIVE_INFINITY : Date.now() - maxAgeMs
+        return rows
+          .filter(row => {
+            if (maxAgeMs < 0) return true
+            const updated = Date.parse(String(row.updatedAt ?? ""))
+            return Number.isFinite(updated) && updated >= cutoff
+          })
+          .map(decodeAppSessionRow)
+      })
+    ),
+
+  getLatestAppSession: maxAgeMs =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`
+          SELECT session_id, pid, started_at, updated_at, screen, snapshot
+          FROM app_sessions ORDER BY updated_at DESC
+        `
+        const cutoff = maxAgeMs === undefined ? Date.now() - 15_000 : maxAgeMs < 0 ? Number.POSITIVE_INFINITY : Date.now() - maxAgeMs
+        const row = rows.find(candidate => {
+          if (maxAgeMs === undefined) {
+            const updated = Date.parse(String(candidate.updatedAt ?? ""))
+            return Number.isFinite(updated) && updated >= cutoff
+          }
+          if (maxAgeMs < 0) return true
+          const updated = Date.parse(String(candidate.updatedAt ?? ""))
+          return Number.isFinite(updated) && updated >= cutoff
+        })
+        return row ? decodeAppSessionRow(row) : null
+      })
+    ),
+
+  removeAppSession: sessionId =>
+    onError(sql`DELETE FROM app_sessions WHERE session_id = ${sessionId}`),
+
+  enqueueAppCommand: input =>
+    onError(
+      Effect.gen(function* () {
+        const now = new Date().toISOString()
+        const rows = yield* sql`
+          INSERT INTO app_commands (session_id, action, args, status, created_at)
+          VALUES (${input.sessionId}, ${input.action}, ${JSON.stringify(input.args)}, 'pending', ${now})
+          RETURNING id
+        `
+        const id = Number((rows[0] as { id?: number } | undefined)?.id ?? 0)
+        const command = yield* sql`
+          SELECT id, session_id, action, args, status, result, error, created_at, completed_at
+          FROM app_commands WHERE id = ${id}
+        `
+        return decodeAppCommandRow(command[0]!)
+      })
+    ),
+
+  getAppCommand: id =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`
+          SELECT id, session_id, action, args, status, result, error, created_at, completed_at
+          FROM app_commands WHERE id = ${id}
+        `
+        return rows[0] ? decodeAppCommandRow(rows[0]) : null
+      })
+    ),
+
+  listPendingAppCommands: (sessionId, limit = 20) =>
+    onError(
+      Effect.gen(function* () {
+        const rows = yield* sql`
+          SELECT id, session_id, action, args, status, result, error, created_at, completed_at
+          FROM app_commands
+          WHERE session_id = ${sessionId} AND status = 'pending'
+          ORDER BY id ASC LIMIT ${limit}
+        `
+        return rows.map(decodeAppCommandRow)
+      })
+    ),
+
+  completeAppCommand: (id, input) =>
+    onError(
+      Effect.gen(function* () {
+        const result = input.result === undefined ? null : JSON.stringify(input.result)
+        /* Drop the request arguments once acknowledged: they may contain a
+           connection password typed through the CLI. */
+        yield* sql`
+          UPDATE app_commands
+          SET status = ${input.status}, args = '{}', result = ${result}, error = ${input.error ?? null}, completed_at = ${new Date().toISOString()}
+          WHERE id = ${id} AND status = 'pending'
+        `
+      })
+    ),
+  }
+}
+
+const parseJsonObject = (value: unknown): Record<string, unknown> => {
+  if (typeof value !== "string" || value.trim() === "") return {}
+  try {
+    const parsed = JSON.parse(value)
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+const decodeAppSessionRow = (row: Record<string, unknown>): AppSessionRecord => ({
+  sessionId: String(row.sessionId ?? ""),
+  pid: Number(row.pid ?? 0),
+  startedAt: String(row.startedAt ?? ""),
+  updatedAt: String(row.updatedAt ?? ""),
+  screen: row.screen === null || row.screen === undefined ? null : String(row.screen),
+  snapshot: parseJsonObject(row.snapshot),
 })
+
+const decodeAppCommandRow = (row: Record<string, unknown>): AppCommandRecord => {
+  let parsedResult: unknown = null
+  if (typeof row.result === "string" && row.result !== "") {
+    try {
+      parsedResult = JSON.parse(row.result)
+    } catch {
+      parsedResult = row.result
+    }
+  }
+  const rawStatus = String(row.status ?? "pending")
+  return {
+    id: Number(row.id ?? 0),
+    sessionId: String(row.sessionId ?? ""),
+    action: String(row.action ?? ""),
+    args: parseJsonObject(row.args),
+    status: rawStatus === "done" || rawStatus === "failed" ? rawStatus : "pending",
+    result: parsedResult,
+    error: row.error === null || row.error === undefined ? null : String(row.error),
+    createdAt: String(row.createdAt ?? ""),
+    completedAt: row.completedAt === null || row.completedAt === undefined ? null : String(row.completedAt),
+  }
+}

@@ -14,6 +14,8 @@ import {
   useToasts,
 } from "@/app-context"
 import type { ActiveExplorer } from "@/explorer/use-explorer"
+import { useAppController } from "@/app-control/context"
+import type { AppActionArgs, AppActionSpec } from "@/app-control/protocol"
 import { editTextInEditor } from "@/editor/edit-text-in-editor"
 import { normalModeKey } from "@/ui/text-entry"
 import { LoadingIndicator } from "@/ui/loading-indicator"
@@ -61,6 +63,57 @@ const parseEditorJson = (text: string): Record<string, unknown> => {
   }
   return value as Record<string, unknown>
 }
+
+const readStringArg = (args: AppActionArgs, key: string): string | undefined => {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== "string") throw new Error(`${key} must be a string`)
+  return value
+}
+
+const readBooleanArg = (args: AppActionArgs, key: string): boolean | undefined => {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  if (typeof value === "boolean") return value
+  if (value === "true") return true
+  if (value === "false") return false
+  throw new Error(`${key} must be a boolean`)
+}
+
+const readNumberArg = (args: AppActionArgs, key: string): number | undefined => {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  const parsed =
+    typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN
+  if (!Number.isFinite(parsed)) throw new Error(`${key} must be a number`)
+  return parsed
+}
+
+const readJsonObjectArg = (args: AppActionArgs, key: string): Record<string, unknown> | undefined => {
+  const value = args[key]
+  if (value === undefined || value === null) return undefined
+  let resolved: unknown = value
+  if (typeof value === "string") {
+    const parsed = parseJson(value)
+    if (Result.isFailure(parsed)) {
+      throw new Error(`${key} must be a JSON object: ${describeError(parsed.failure)}`)
+    }
+    resolved = parsed.success
+  }
+  if (resolved === null || typeof resolved !== "object" || Array.isArray(resolved)) {
+    throw new Error(`${key} must be a JSON object`)
+  }
+  return resolved as Record<string, unknown>
+}
+
+const isWorkspaceTab = (value: string): value is WorkspaceTab =>
+  value === "queues" || value === "exchanges" || value === "bindings" || value === "messages"
+
+const isQueueSort = (value: string): value is QueueSort =>
+  value === "manual" || value === "name" || value === "depth" || value === "consumers"
+
+const isExchangeType = (value: string): value is "direct" | "fanout" | "topic" | "headers" =>
+  value === "direct" || value === "fanout" || value === "topic" || value === "headers"
 
 const volumeBar = (value: number, max: number, width = 16): string => {
   const filled = Math.max(0, Math.min(width, Math.round((value / Math.max(max, 1)) * width)))
@@ -259,6 +312,41 @@ export function RabbitMqWorkspace({ active, focused }: { readonly active: Active
     [handle, refresh, reloadMessages, tab, toasts]
   )
 
+  const actionError = (label: string, message: string): Error => {
+    const full = `${label}: ${message}`
+    toasts.push("error", full)
+    return new Error(full)
+  }
+
+  const requireHandle = (label: string): ActiveConnection => {
+    if (!handle) throw actionError(label, "RabbitMQ is not connected")
+    return handle
+  }
+
+  const runBrokerAction = async <A,>(
+    label: string,
+    effect: (conn: ActiveConnection) => Effect.Effect<A, unknown>,
+    successText?:
+      string | ((value: A) => { readonly kind: "info" | "success" | "warning"; readonly text: string } | null)
+  ): Promise<A> => {
+    const conn = requireHandle(label)
+    try {
+      const value = await Effect.runPromise(effect(conn))
+      if (typeof successText === "string") toasts.push("success", successText)
+      else if (typeof successText === "function") {
+        const feedback = successText(value)
+        if (feedback) toasts.push(feedback.kind, feedback.text)
+      }
+      await refresh()
+      if (tab === "messages" && messageQueue !== "") await reloadMessages()
+      return value
+    } catch (cause) {
+      const message = describeError(cause)
+      toasts.push("error", `${label}: ${message}`)
+      throw new Error(`${label}: ${message}`)
+    }
+  }
+
   const runEditor = (label: string, content: string, onSave: (text: string) => void, extension = ".json"): void => {
     if (editorBusyRef.current) return
     editorBusyRef.current = true
@@ -395,25 +483,30 @@ export function RabbitMqWorkspace({ active, focused }: { readonly active: Active
     })
   }
 
-  const peek = (queue: RabbitQueue): void => {
-    if (!handle) return
-    setMessageQueue(queue.name)
+  const peekQueueNow = async (queueName: string): Promise<ReadonlyArray<RabbitMessage>> => {
+    if (!handle) throw new Error("RabbitMQ is not connected")
+    setMessageQueue(queueName)
     setMessages([])
     setMessageCursor(0)
     setReverseMessages(false)
     setTab("messages")
     setLoading(true)
-    Effect.runPromise(rabbitmqDriver.peekMessages(handle, queue.name, 40)).then(
-      result => {
-        setMessages(result)
-        setLoading(false)
-        if (result.length === 0) toasts.push("info", `${queue.name} has no ready messages`)
-      },
-      cause => {
-        setLoading(false)
-        toasts.push("error", `could not peek ${queue.name}: ${describeError(cause)}`)
-      }
-    )
+    try {
+      const result = await Effect.runPromise(rabbitmqDriver.peekMessages(handle, queueName, 40))
+      setMessages(result)
+      setLoading(false)
+      if (result.length === 0) toasts.push("info", `${queueName} has no ready messages`)
+      return result
+    } catch (cause) {
+      setLoading(false)
+      const message = describeError(cause)
+      toasts.push("error", `could not peek ${queueName}: ${message}`)
+      throw new Error(`could not peek ${queueName}: ${message}`)
+    }
+  }
+
+  const peek = (queue: RabbitQueue): void => {
+    void peekQueueNow(queue.name).catch(() => {})
   }
 
   const confirmDelete = async (kind: "queue" | "exchange", name: string): Promise<void> => {
@@ -611,6 +704,756 @@ export function RabbitMqWorkspace({ active, focused }: { readonly active: Active
     } else if (key === "S") {
       router.setScreen("settings")
     }
+  })
+
+  const selectedIndex = clampCursor(tab === "messages" ? messageCursor : cursor, selectedCount)
+  const safeConnection = {
+    id: active.connection.id,
+    databaseId: active.connection.databaseId,
+    host: active.connection.host ?? null,
+    port: active.connection.port ?? null,
+    user: active.connection.user ?? null,
+    defaultDatabase: active.connection.defaultDatabase ?? null,
+    tls: active.connection.tls === true,
+    readOnly: active.connection.readOnly === true,
+    queryTimeoutMs: active.connection.queryTimeoutMs ?? null,
+    hasPassword: Boolean(active.connection.password),
+  }
+  const rabbitmqActions: ReadonlyArray<AppActionSpec> = [
+    {
+      name: "rabbitmq.tab.select",
+      summary: "Select a workspace tab (queues, exchanges, bindings, messages)",
+      args: {
+        tab: {
+          type: "string",
+          required: true,
+          enum: ["queues", "exchanges", "bindings", "messages"],
+          description: "Tab to display",
+        },
+      },
+      run: args => {
+        const next = readStringArg(args, "tab")
+        if (next === undefined || !isWorkspaceTab(next)) {
+          throw actionError("select tab", "tab must be queues, exchanges, bindings, or messages")
+        }
+        selectTab(next)
+        return { tab: next }
+      },
+    },
+    {
+      name: "rabbitmq.tab.next",
+      summary: "Advance to the next workspace tab (Tab key behavior)",
+      run: () => {
+        const index = TABS.findIndex(item => item.id === tab)
+        const next = TABS[(index + 1) % TABS.length]!.id
+        selectTab(next)
+        return { tab: next }
+      },
+    },
+    {
+      name: "rabbitmq.tab.back",
+      summary: "Handle Esc: leave the messages tab and return to queues",
+      run: () => {
+        if (tab === "messages") {
+          selectTab("queues")
+          return { tab: "queues" }
+        }
+        return { tab }
+      },
+    },
+    {
+      name: "rabbitmq.refresh",
+      summary: "Refresh queues, exchanges, bindings, consumers, and open messages",
+      run: async () => {
+        requireHandle("refresh")
+        await refresh()
+        if (tab === "messages") await reloadMessages()
+        return { refreshed: true, tab }
+      },
+    },
+    {
+      name: "rabbitmq.cursor.move",
+      summary: "Move the selection cursor up or down (j/k) in the current tab",
+      args: {
+        delta: {
+          type: "number",
+          required: true,
+          description: "Number of rows to move; negative moves up",
+        },
+      },
+      run: args => {
+        const delta = readNumberArg(args, "delta")
+        if (delta === undefined) throw actionError("move cursor", "delta is required")
+        const step = Math.trunc(delta)
+        if (tab === "messages") {
+          const next = clampCursor(messageCursor + step, shownMessages.length)
+          setMessageCursor(next)
+          return { tab, cursor, messageCursor: next, count: shownMessages.length }
+        }
+        const next = clampCursor(cursor + step, selectedCount)
+        setCursor(next)
+        return { tab, cursor: next, messageCursor, count: selectedCount }
+      },
+    },
+    {
+      name: "rabbitmq.cursor.jump",
+      summary: "Jump the selection cursor to the first or last row (g/G)",
+      args: {
+        to: {
+          type: "string",
+          required: true,
+          enum: ["first", "last"],
+          description: "Jump target: first (g) or last (G)",
+        },
+      },
+      run: args => {
+        const to = readStringArg(args, "to")
+        if (to !== "first" && to !== "last") {
+          throw actionError("jump cursor", 'to must be "first" or "last"')
+        }
+        if (tab === "messages") {
+          const next = to === "first" ? 0 : Math.max(0, shownMessages.length - 1)
+          setMessageCursor(next)
+          return { tab, cursor, messageCursor: next, count: shownMessages.length }
+        }
+        const next = to === "first" ? 0 : Math.max(0, selectedCount - 1)
+        setCursor(next)
+        return { tab, cursor: next, messageCursor, count: selectedCount }
+      },
+    },
+    {
+      name: "rabbitmq.cursor.set",
+      summary: "Set the selection cursor to a zero-based index in the current tab",
+      args: {
+        index: {
+          type: "number",
+          required: true,
+          description: "Zero-based row index; clamped to the visible range",
+        },
+      },
+      run: args => {
+        const index = readNumberArg(args, "index")
+        if (index === undefined) throw actionError("set cursor", "index is required")
+        const target = Math.max(0, Math.trunc(index))
+        if (tab === "messages") {
+          const next = clampCursor(target, shownMessages.length)
+          setMessageCursor(next)
+          return { tab, cursor, messageCursor: next, count: shownMessages.length }
+        }
+        const next = clampCursor(target, selectedCount)
+        setCursor(next)
+        return { tab, cursor: next, messageCursor, count: selectedCount }
+      },
+    },
+    {
+      name: "rabbitmq.queue.reorder",
+      summary: "Move the selected queue up or down in manual order ([ / ])",
+      args: {
+        delta: {
+          type: "number",
+          required: true,
+          description: "-1 moves the selected queue up, 1 moves it down",
+        },
+      },
+      run: args => {
+        const delta = readNumberArg(args, "delta")
+        if (delta === undefined) throw actionError("reorder queue", "delta is required")
+        if (tab !== "queues") throw actionError("reorder queue", "select the queues tab first")
+        const from = clampCursor(cursor, currentQueues.length)
+        const selected = currentQueues[from]
+        if (!selected) throw actionError("reorder queue", "no queues available")
+        if (delta === 0) {
+          return { moved: false, queue: selected.name, from, to: from, queueSort, queueOrder }
+        }
+        const step = delta < 0 ? -1 : 1
+        const to = Math.max(0, Math.min(currentQueues.length - 1, from + step))
+        if (to === from) {
+          return { moved: false, queue: selected.name, from, to, queueSort, queueOrder }
+        }
+        const names = currentQueues.map(queue => queue.name)
+        const [moved] = names.splice(from, 1)
+        names.splice(to, 0, moved!)
+        setQueueOrder(names)
+        setQueueSort("manual")
+        setCursor(to)
+        return { moved: true, queue: moved!, from, to, queueSort: "manual", queueOrder: names }
+      },
+    },
+    {
+      name: "rabbitmq.queue.sort.cycle",
+      summary: "Cycle queue sorting (s): manual → depth → consumers → name",
+      run: () => {
+        const next: QueueSort =
+          queueSort === "manual"
+            ? "depth"
+            : queueSort === "depth"
+              ? "consumers"
+              : queueSort === "consumers"
+                ? "name"
+                : "manual"
+        setQueueSort(next)
+        setCursor(0)
+        return { queueSort: next }
+      },
+    },
+    {
+      name: "rabbitmq.queue.sort.set",
+      summary: "Set the queue sort order directly",
+      args: {
+        sort: {
+          type: "string",
+          required: true,
+          enum: ["manual", "name", "depth", "consumers"],
+          description: "Queue ordering mode",
+        },
+      },
+      run: args => {
+        const sort = readStringArg(args, "sort")
+        if (sort === undefined || !isQueueSort(sort)) {
+          throw actionError("sort queues", "sort must be manual, name, depth, or consumers")
+        }
+        setQueueSort(sort)
+        setCursor(0)
+        return { queueSort: sort }
+      },
+    },
+    {
+      name: "rabbitmq.queue.peek",
+      summary: "Peek at messages in a queue and open the messages tab (m/Enter)",
+      args: {
+        queue: {
+          type: "string",
+          description: "Queue name; defaults to the selected queue in the queues tab",
+        },
+      },
+      run: async args => {
+        const requested = (readStringArg(args, "queue") ?? readStringArg(args, "name") ?? "").trim()
+        const name = requested || (tab === "queues" ? (selectedQueue?.name ?? "") : "")
+        if (!name) {
+          throw actionError("peek queue", "no queue selected; pass queue or select one in the queues tab")
+        }
+        const result = await peekQueueNow(name)
+        return { queue: name, tab: "messages", count: result.length, messages: result }
+      },
+    },
+    {
+      name: "rabbitmq.messages.reverse",
+      summary: "Toggle or set the message list view order (o)",
+      args: {
+        reverse: {
+          type: "boolean",
+          description: "Explicit reversed state; omit to toggle",
+        },
+      },
+      run: args => {
+        const explicit = readBooleanArg(args, "reverse")
+        const next = explicit === undefined ? !reverseMessages : explicit
+        setReverseMessages(next)
+        return { reverseMessages: next }
+      },
+    },
+    {
+      name: "rabbitmq.messages.copy",
+      summary: "Copy the selected message payload to the system clipboard (y)",
+      run: async () => {
+        if (!selectedMessage) {
+          throw actionError("copy message", "no message selected; peek a queue first")
+        }
+        const result = await Effect.runPromise(writeSystemClipboard(selectedMessage.payload, renderer))
+        if (!result.ok) {
+          toasts.push("warning", "clipboard unavailable")
+          throw new Error("clipboard unavailable")
+        }
+        toasts.push("success", "message payload copied")
+        return {
+          copied: true,
+          queue: messageQueue || null,
+          bytes: selectedMessage.payload.length,
+          clipboard: result,
+        }
+      },
+    },
+    {
+      name: "rabbitmq.settings.open",
+      summary: "Open the settings screen (S)",
+      run: () => {
+        router.setScreen("settings")
+        return { screen: "settings" }
+      },
+    },
+    {
+      name: "rabbitmq.queue.declare",
+      summary: "Declare a queue directly on the broker",
+      mutating: true,
+      args: {
+        name: { type: "string", required: true, description: "Queue name" },
+        durable: { type: "boolean", description: "Whether the queue is durable; defaults to true" },
+        arguments: { type: "json", description: "Queue arguments as a JSON object" },
+      },
+      run: async args => {
+        const name = (readStringArg(args, "name") ?? "").trim()
+        if (!name) throw actionError("declare queue", "queue name is required")
+        const durable = readBooleanArg(args, "durable") ?? true
+        const queueArguments = readJsonObjectArg(args, "arguments") ?? {}
+        await runBrokerAction(
+          "declare queue",
+          conn => rabbitmqDriver.declareQueue(conn, name, { durable, arguments: queueArguments }),
+          `declared queue ${name}`
+        )
+        return { declared: "queue", name, durable, arguments: queueArguments }
+      },
+    },
+    {
+      name: "rabbitmq.queue.delete",
+      summary: "Delete a queue and its messages (requires confirmation)",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        name: {
+          type: "string",
+          description: "Queue name; defaults to the selected queue in the queues tab",
+        },
+      },
+      run: async args => {
+        const name = (
+          readStringArg(args, "name") ??
+          readStringArg(args, "queue") ??
+          (tab === "queues" ? selectedQueue?.name : undefined) ??
+          ""
+        ).trim()
+        if (!name) {
+          throw actionError("delete queue", "queue name is required; pass name or select a queue")
+        }
+        await runBrokerAction("delete queue", conn => rabbitmqDriver.deleteQueue(conn, name), `deleted queue ${name}`)
+        return { deleted: "queue", name }
+      },
+    },
+    {
+      name: "rabbitmq.queue.purge",
+      summary: "Purge ready messages from a queue (requires confirmation)",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        name: {
+          type: "string",
+          description: "Queue name; defaults to the selected queue in the queues tab",
+        },
+      },
+      run: async args => {
+        const name = (
+          readStringArg(args, "name") ??
+          readStringArg(args, "queue") ??
+          (tab === "queues" ? selectedQueue?.name : undefined) ??
+          ""
+        ).trim()
+        if (!name) {
+          throw actionError("purge queue", "queue name is required; pass name or select a queue")
+        }
+        await runBrokerAction("purge queue", conn => rabbitmqDriver.purgeQueue(conn, name), `purged ${name}`)
+        return { purged: "queue", name }
+      },
+    },
+    {
+      name: "rabbitmq.exchange.declare",
+      summary: "Declare an exchange directly on the broker",
+      mutating: true,
+      args: {
+        name: { type: "string", required: true, description: "Exchange name" },
+        type: {
+          type: "string",
+          required: true,
+          enum: ["direct", "fanout", "topic", "headers"],
+          description: "Exchange type",
+        },
+        durable: { type: "boolean", description: "Whether the exchange is durable; defaults to true" },
+        autoDelete: { type: "boolean", description: "Auto-delete when unused; defaults to false" },
+      },
+      run: async args => {
+        const name = (readStringArg(args, "name") ?? "").trim()
+        if (!name) throw actionError("declare exchange", "exchange name is required")
+        const typeRaw = readStringArg(args, "type") ?? ""
+        if (!isExchangeType(typeRaw)) {
+          throw actionError("declare exchange", "type must be direct, fanout, topic, or headers")
+        }
+        const durable = readBooleanArg(args, "durable") ?? true
+        const autoDelete = readBooleanArg(args, "autoDelete") ?? false
+        await runBrokerAction(
+          "declare exchange",
+          conn => rabbitmqDriver.declareExchange(conn, name, typeRaw, { durable, autoDelete }),
+          `declared exchange ${name}`
+        )
+        return { declared: "exchange", name, type: typeRaw, durable, autoDelete }
+      },
+    },
+    {
+      name: "rabbitmq.exchange.delete",
+      summary: "Delete an exchange and its bindings (requires confirmation)",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        name: {
+          type: "string",
+          description: "Exchange name; defaults to the selected exchange in the exchanges tab",
+        },
+      },
+      run: async args => {
+        const name = (
+          readStringArg(args, "name") ??
+          readStringArg(args, "exchange") ??
+          (tab === "exchanges" ? selectedExchange?.name : undefined) ??
+          ""
+        ).trim()
+        if (!name) {
+          throw actionError("delete exchange", "exchange name is required; pass name or select an exchange")
+        }
+        await runBrokerAction(
+          "delete exchange",
+          conn => rabbitmqDriver.deleteExchange(conn, name),
+          `deleted exchange ${name}`
+        )
+        return { deleted: "exchange", name }
+      },
+    },
+    {
+      name: "rabbitmq.binding.bind",
+      summary: "Bind a queue to an exchange",
+      mutating: true,
+      args: {
+        exchange: { type: "string", required: true, description: "Source exchange name" },
+        queue: {
+          type: "string",
+          description: "Destination queue name; defaults to the selected queue in the queues tab",
+        },
+        routingKey: { type: "string", description: "Routing key; defaults to an empty string" },
+        arguments: { type: "json", description: "Binding arguments as a JSON object" },
+      },
+      run: async args => {
+        const exchange = (readStringArg(args, "exchange") ?? "").trim()
+        if (!exchange) throw actionError("bind queue", "exchange name is required")
+        const queue = (
+          readStringArg(args, "queue") ??
+          readStringArg(args, "name") ??
+          (tab === "queues" ? selectedQueue?.name : undefined) ??
+          ""
+        ).trim()
+        if (!queue) throw actionError("bind queue", "queue name is required; pass queue or select a queue")
+        const routingKey = readStringArg(args, "routingKey") ?? ""
+        const bindingArguments = readJsonObjectArg(args, "arguments") ?? {}
+        await runBrokerAction(
+          "bind queue",
+          conn => rabbitmqDriver.bindQueue(conn, exchange, queue, routingKey, bindingArguments),
+          `bound ${queue} to ${exchange}`
+        )
+        return { bound: true, exchange, queue, routingKey, arguments: bindingArguments }
+      },
+    },
+    {
+      name: "rabbitmq.binding.unbind",
+      summary: "Remove a queue binding (requires confirmation)",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        source: {
+          type: "string",
+          description: "Source exchange; defaults to the selected binding in the bindings tab",
+        },
+        destination: {
+          type: "string",
+          description: "Destination queue; defaults to the selected binding",
+        },
+        type: {
+          type: "string",
+          enum: ["queue", "exchange"],
+          description: "Destination type (destinationType is accepted as an alias); defaults to selected binding",
+        },
+        routingKey: { type: "string", description: "Routing key; defaults to the selected binding" },
+        propertiesKey: {
+          type: "string",
+          description: "Binding properties key; defaults to the selected or matching binding",
+        },
+        arguments: { type: "json", description: "Binding arguments as a JSON object" },
+      },
+      run: async args => {
+        const source = readStringArg(args, "source") ?? selectedBinding?.source
+        const destination = readStringArg(args, "destination") ?? selectedBinding?.destination
+        if (source === undefined || destination === undefined) {
+          throw actionError(
+            "unbind binding",
+            "binding source and destination are required; pass them or select a binding in the bindings tab"
+          )
+        }
+        if (source === "") {
+          throw actionError("unbind binding", "default-exchange routes are implicit and cannot be removed")
+        }
+        const typeRaw =
+          readStringArg(args, "type") ??
+          readStringArg(args, "destinationType") ??
+          selectedBinding?.destination_type ??
+          "queue"
+        if (typeRaw !== "queue" && typeRaw !== "exchange") {
+          throw actionError("unbind binding", 'type must be "queue" or "exchange"')
+        }
+        const routingKey = readStringArg(args, "routingKey") ?? selectedBinding?.routing_key ?? ""
+        const match = bindings.find(
+          binding =>
+            binding.source === source &&
+            binding.destination === destination &&
+            binding.destination_type === typeRaw &&
+            binding.routing_key === routingKey
+        )
+        let propertiesKey = readStringArg(args, "propertiesKey") ?? selectedBinding?.properties_key
+        let bindingArguments = readJsonObjectArg(args, "arguments")
+        if ((propertiesKey === undefined || propertiesKey === "") && match) {
+          propertiesKey = match.properties_key
+          if (bindingArguments === undefined && match.arguments !== undefined) {
+            bindingArguments = match.arguments as Record<string, unknown>
+          }
+        }
+        if (propertiesKey === undefined || propertiesKey === "") {
+          throw actionError("unbind binding", "propertiesKey is required when no matching binding is selected")
+        }
+        if (
+          bindingArguments === undefined &&
+          selectedBinding !== null &&
+          propertiesKey === selectedBinding.properties_key &&
+          selectedBinding.arguments !== undefined
+        ) {
+          bindingArguments = selectedBinding.arguments as Record<string, unknown>
+        }
+        const binding: RabbitBinding = {
+          source,
+          destination,
+          destination_type: typeRaw,
+          routing_key: routingKey,
+          properties_key: propertiesKey,
+          ...(bindingArguments === undefined ? {} : { arguments: bindingArguments }),
+        }
+        await runBrokerAction("unbind binding", conn => rabbitmqDriver.unbindQueue(conn, binding), "binding removed")
+        return { unbound: true, binding }
+      },
+    },
+    {
+      name: "rabbitmq.message.publish",
+      summary: "Publish a message to an exchange or queue",
+      mutating: true,
+      args: {
+        exchange: {
+          type: "string",
+          description: "Exchange name; empty or omitted uses the default exchange",
+        },
+        queue: {
+          type: "string",
+          description: "Target queue name; used as the routing key when routingKey is omitted",
+        },
+        routingKey: {
+          type: "string",
+          description: "Routing key; defaults to queue when provided, otherwise empty",
+        },
+        payload: { type: "string", required: true, description: "Message payload text" },
+        properties: { type: "json", description: "Message properties as a JSON object" },
+      },
+      run: async args => {
+        const payload = args.payload
+        if (typeof payload !== "string") throw actionError("publish message", "payload must be a string")
+        const exchange = (readStringArg(args, "exchange") ?? "").trim()
+        const queue = (readStringArg(args, "queue") ?? "").trim()
+        const routingKey = readStringArg(args, "routingKey") ?? queue
+        const properties = readJsonObjectArg(args, "properties") ?? {}
+        const routed = await runBrokerAction(
+          "publish message",
+          conn => rabbitmqDriver.publish(conn, exchange, routingKey, payload, properties),
+          value =>
+            value
+              ? { kind: "success", text: "published · routed to a queue" }
+              : { kind: "warning", text: "published · unrouted" }
+        )
+        return {
+          published: true,
+          routed,
+          exchange,
+          routingKey,
+          queue: queue || null,
+          payloadBytes: payload.length,
+          properties,
+        }
+      },
+    },
+    {
+      name: "rabbitmq.message.move",
+      summary: "Move the next ready message between queues (requires confirmation)",
+      mutating: true,
+      requiresConfirmation: true,
+      args: {
+        source: {
+          type: "string",
+          description: "Source queue; defaults to the selected queue or the currently open message queue",
+        },
+        target: { type: "string", required: true, description: "Destination queue name" },
+      },
+      run: async args => {
+        const source = (
+          readStringArg(args, "source") ??
+          selectedQueue?.name ??
+          (tab === "messages" ? messageQueue : "") ??
+          ""
+        ).trim()
+        const target = (readStringArg(args, "target") ?? "").trim()
+        if (!source) {
+          throw actionError("move message", "source queue is required; pass source or select a queue")
+        }
+        if (!target) throw actionError("move message", "target queue is required")
+        if (source === target) throw actionError("move message", "target must differ from the source queue")
+        const result = await runBrokerAction(
+          "move message",
+          conn => rabbitmqDriver.moveMessage(conn, source, target),
+          value =>
+            value.moved
+              ? { kind: "success", text: `moved one message to ${target}` }
+              : { kind: "info", text: `${source} has no ready messages to move` }
+        )
+        return {
+          source,
+          target,
+          moved: result.moved,
+          ...(result.message === undefined ? {} : { message: result.message }),
+        }
+      },
+    },
+    {
+      name: "rabbitmq.editor.declareQueue",
+      summary: "Open the external editor form to declare a queue (human a-key flow)",
+      run: () => {
+        requireHandle("declare queue editor")
+        createQueue()
+        return { opened: true, form: "declareQueue" }
+      },
+    },
+    {
+      name: "rabbitmq.editor.declareExchange",
+      summary: "Open the external editor form to declare an exchange (human a-key flow)",
+      run: () => {
+        requireHandle("declare exchange editor")
+        createExchange()
+        return { opened: true, form: "declareExchange" }
+      },
+    },
+    {
+      name: "rabbitmq.editor.publish",
+      summary: "Open the external publish editor for the selected queue or exchange (human p-key flow)",
+      run: () => {
+        requireHandle("publish editor")
+        const queue = tab === "queues" ? (selectedQueue ?? undefined) : undefined
+        const exchange = tab === "exchanges" ? (selectedExchange ?? undefined) : undefined
+        if (!queue && !exchange) {
+          throw actionError("publish editor", "select a queue or exchange first")
+        }
+        publish(queue, exchange)
+        return {
+          opened: true,
+          form: "publish",
+          target: queue ? { kind: "queue", name: queue.name } : { kind: "exchange", name: exchange!.name },
+        }
+      },
+    },
+    {
+      name: "rabbitmq.editor.bindQueue",
+      summary: "Open the external bind editor for the selected queue (human b-key flow)",
+      run: () => {
+        requireHandle("bind editor")
+        if (!selectedQueue) throw actionError("bind editor", "select a queue in the queues tab first")
+        bindQueue(selectedQueue)
+        return { opened: true, form: "bindQueue", queue: selectedQueue.name }
+      },
+    },
+    {
+      name: "rabbitmq.editor.moveMessage",
+      summary: "Open the external move-next-message editor (human M-key flow)",
+      run: () => {
+        requireHandle("move editor")
+        const source = selectedQueue?.name ?? (tab === "messages" ? messageQueue : "")
+        if (!source) {
+          throw actionError("move editor", "select a queue or open a queued message view first")
+        }
+        moveNextMessage(source)
+        return { opened: true, form: "moveMessage", source }
+      },
+    },
+    {
+      name: "rabbitmq.editor.republish",
+      summary: "Open the edit-and-republish form for the selected message (human i-key flow)",
+      run: () => {
+        requireHandle("republish editor")
+        if (!selectedMessage) throw actionError("republish editor", "no message selected; peek a queue first")
+        if (selectedMessage.payload_encoding === "base64") {
+          const message = "binary payloads can be viewed as base64, but editing them as text is disabled"
+          toasts.push("warning", message)
+          throw new Error(message)
+        }
+        publish(undefined, undefined, selectedMessage)
+        return { opened: true, form: "republish", queue: messageQueue || null }
+      },
+    },
+  ]
+
+  useAppController("rabbitmq", {
+    snapshot: {
+      connectionId: active.id,
+      vhost: active.connection.defaultDatabase || "/",
+      connection: safeConnection,
+      active: {
+        id: active.id,
+        database: {
+          id: active.database.id,
+          projectId: active.database.projectId,
+          name: active.database.name,
+          engine: active.database.engine,
+        },
+        connection: safeConnection,
+      },
+      connected: handle !== null,
+      handle: handle !== null,
+      handleId: handle?.id ?? null,
+      loading,
+      error,
+      focused,
+      tab,
+      tabs: TABS.map(item => ({ id: item.id, label: item.label })),
+      queueSort,
+      queueOrder,
+      cursor,
+      messageCursor,
+      messageQueue,
+      reverseMessages,
+      selectedCount,
+      selectedIndex,
+      selected: {
+        queue: selectedQueue,
+        exchange: selectedExchange,
+        binding: selectedBinding,
+        message: selectedMessage ?? null,
+      },
+      selectedQueue,
+      selectedExchange,
+      selectedBinding,
+      selectedMessage: selectedMessage ?? null,
+      queues,
+      exchanges,
+      currentExchanges,
+      bindings,
+      consumers,
+      messages,
+      shownMessages,
+      readyCount,
+      unackedCount,
+      counts: {
+        queues: queues.length,
+        exchanges: currentExchanges.length,
+        bindings: bindings.length,
+        consumers: consumers.length,
+        messages: messages.length,
+      },
+    },
+    actions: rabbitmqActions,
   })
 
   return (

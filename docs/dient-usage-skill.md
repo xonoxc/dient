@@ -12,11 +12,11 @@ metadata:
 
 # dient CLI usage
 
-dient is a headless, agent-facing CLI over the same services as the TUI: projects, databases, connections, SQL, rows, export/import, Redis, RabbitMQ, settings, history, logs, and updates. It emits one JSON document per invocation by default, has stable exit codes, and enforces read-only and confirmation policies. This checkout has 73 commands, a clean typecheck, and 215 passing CLI tests.
+dient is a headless, agent-facing CLI over the same services as the TUI: projects, databases, connections, SQL, rows, export/import, Redis, RabbitMQ, settings, history, logs, updates, and control of a running TUI. It emits one JSON document per invocation by default, has stable exit codes, and enforces read-only and confirmation policies. This checkout has 76 commands, a clean typecheck, and 216 passing CLI tests.
 
 ## When to Use
 
-Use this skill when an agent or script needs to inspect or modify dient data, settings, Redis, RabbitMQ, or query history from a shell/agent loop; when choosing CLI commands or parsing JSON envelopes, exit codes, and confirmation requirements. Do not use it for TUI-only interactions (clipboard, `$EDITOR` sessions, keybindings, themes) or for work that must happen outside the CLI.
+Use this skill when an agent or script needs to inspect or modify dient data, settings, Redis, RabbitMQ, query history, or the live TUI state from a shell/agent loop; when choosing CLI commands or parsing JSON envelopes, exit codes, and confirmation requirements. Use `dient app …` to read the running TUI's full state and perform actions (navigation, focus, sidebar, finder, console, overlays, Vim/table operations, Redis keyspace, RabbitMQ workspace, settings forms) through the app's own cross-process sync — never drive it with tmux or terminal key injection. `$EDITOR` round-trips still need a human terminal.
 
 ## Run it
 
@@ -181,6 +181,12 @@ Shared precondition: the connection's engine must be SQL (`postgres`, `mysql`, `
 - `dient rabbit consumers list <ref>`.
 - `dient rabbit publish <ref> --exchange <e> --routing-key <rk> --payload <message> | --file <path|-> [--properties <json>]` — mutating.
 
+### app (3) — live TUI state and control
+- `dient app state [--session <id>]` — read the running TUI session's complete redacted snapshot: screen, shell state (help, command line, dialog, toasts, theme, update, read-only), active project/connection/database/engine, focus/panels/sidebar, loaded tables/columns/rows, sort/search/paging/Vim state, Redis view/key/value/page/agent activity, RabbitMQ workspace, Settings browser/forms/drafts, overlays, and available actions. Passwords and URI credentials are masked as `"***"`.
+- `dient app actions [--session <id>]` — list every action advertised by the live TUI with `name`, `controller`, `summary`, `mutating`, `requiresConfirmation`, and argument specs (`type`, `required`, `enum`, `description`). The catalog covers the shell (`shell.*`), Explorer/sidebar/Redis (`explorer.*`, `sidebar.*`, `redis.*`), RabbitMQ (`rabbitmq.*`), and Settings (`settings.*`). Screen/workspace actions are advertised while that screen/workspace is active (use `shell.navigate` to open Settings; open a RabbitMQ connection for its workspace); `app state` shows which controller is currently mounted.
+- `dient app do <action> [--args <json-object>] [--arg key=value ...] [--session <id>] [--timeout <ms>] [--yes]` — enqueue an action for the live TUI and wait for its acknowledgement (default timeout 5000ms). `--arg` is repeatable and tries JSON value parsing (`true`, numbers, objects, arrays) before falling back to a string; it overrides `--args`. Returns `{action, sessionId, commandId, result, state}` where `state` is the post-action snapshot. Mutating actions fail with `read_only` (exit 4) under global `--readonly`; actions marked `requiresConfirmation` fail with `confirmation_required` (exit 2) without `--yes`; unknown actions are `not_found` (exit 3); action timeouts are `timeout` (exit 6).
+- The TUI publishes its snapshot into `app_sessions` and polls `app_commands` from the shared config store; app-control traffic does not trigger live-sync refreshes. If no TUI is running (or the latest heartbeat is older than 15s) the commands fail with `not_found` and hint to start `dient` in another terminal.
+
 ### batch (1)
 - `dient batch [--file <path|->] [--stop-on-error]` — mutating. Reads NDJSON, one JSON object per line, default stdin; `--file -` or omitted reads stdin. Each line is `{"argv":["<arg>", ...]}` without a leading `dient`.
 - Executes each line through the same command tree/service scope, emitting one compact JSON envelope per non-empty line. Invalid JSON/shape or a non-command argv emits a `usage` envelope for that line and continues unless `--stop-on-error`.
@@ -191,24 +197,25 @@ Shared precondition: the connection's engine must be SQL (`postgres`, `mysql`, `
 
 Treat these as critical and ask the user before running them, unless the user has explicitly and specifically authorized that exact operation in the current request. When in doubt, ask.
 
-1. **Always ask before deletes/destroys**: `projects delete`, `databases delete`, `connections delete`, `rows delete`, `redis keys delete`, `redis rows delete`, `rabbit queues take`, `queues move`, `queues delete`, `queues purge`, `exchanges delete`, `bindings unbind`, `history clear`, and `update install` (replaces the running binary).
-2. **Always ask before overwriting/creating state that can destroy or replace data**: `rows update`, `rows duplicate`, `rows insert` (bulk), `redis keys set/create/ttl/rename`, `redis rows update/delete`, `rabbit queues declare`, `exchanges declare`, `bindings bind`, `publish`, `settings set/unset`, `import`, and any `batch` containing a mutating line.
+1. **Always ask before deletes/destroys**: `projects delete`, `databases delete`, `connections delete`, `rows delete`, `redis keys delete`, `redis rows delete`, `rabbit queues take`, `queues move`, `queues delete`, `queues purge`, `exchanges delete`, `bindings unbind`, `history clear`, `update install` (replaces the running binary), and any `app do` action marked `requiresConfirmation` (for example table/Redis row or key deletion, RabbitMQ delete/purge/move, Settings removal, or `shell.quit`).
+2. **Always ask before overwriting/creating state that can destroy or replace data**: `rows update`, `rows duplicate`, `rows insert` (bulk), `redis keys set/create/ttl/rename`, `redis rows update/delete`, `rabbit queues declare`, `exchanges declare`, `bindings bind`, `publish`, `settings set/unset`, `import`, any `app do` action marked `mutating`, and any `batch` containing a mutating line.
 3. **Never add `--yes` yourself.** Only include `--yes` after the user confirms that exact destructive command. If a command would fail with `confirmation_required`, ask first; do not retry with `--yes` as a workaround.
 4. **Resolve and show targets first.** For vague requests ("clean up", "reset", "delete old stuff"), list/show the candidates and counts, state what will be deleted/changed, and ask. Never guess IDs or match patterns blindly.
 5. **Batch is critical by default.** Inspect every NDJSON line before running; if any line is mutating or destructive, ask. Do not put `--yes` on destructive lines unless the user confirmed each one.
 6. **Read-only sessions**: mutations fail with exit 4 `read_only`. Do not remove `--readonly` or work around it unless the user explicitly asks.
-7. **Secrets**: never print passwords/tokens. Use `--password-file` for passwords; outputs redact passwords as `"***"`. Do not echo secrets in logs or batch files if avoidable.
+7. **Secrets**: never print passwords/tokens. Use `--password-file` for passwords; outputs redact passwords as `"***"`. Do not echo secrets in logs or batch files if avoidable. `app state` and `app do` snapshots also redact connection passwords and URI credentials.
 8. After a critical mutation, verify with a read (list/show/query) and report the result. If verification fails, say so rather than claiming success.
 
 ## Recommended agent workflow
 
 1. `dient version` and `dient commands`; inspect `mutating`/`requiresConfirmation` before choosing a command.
-2. Resolve references with `connections list`/`show` (redacted) or `projects show`/`databases show`; keep IDs.
-3. Read before write: `tables list`, `schema show`, `rows list`, `query` for reads.
-4. Make one change, then verify with a read. Prefer individual commands over batch for irreversible operations.
-5. Use `--config <temp-dir-or-db>` for isolated tests; clean up test data. Do not test destructive commands against real data without permission.
-6. Parse the JSON envelope, not human output. Use `--pretty` for human logs and `--human` only for quick looks.
-7. For batch, validate each line's argv and expected effect, ask about any mutation, then run with `--stop-on-error` only if partial completion is acceptable.
+2. To inspect or operate a running TUI, use `dient app state`, `dient app actions`, then `dient app do <action> --arg key=value`; read the returned post-action `state` instead of screen-scraping or injecting keys.
+3. Resolve references with `connections list`/`show` (redacted) or `projects show`/`databases show`; keep IDs.
+4. Read before write: `tables list`, `schema show`, `rows list`, `query` for reads.
+5. Make one change, then verify with a read. Prefer individual commands over batch for irreversible operations.
+6. Use `--config <temp-dir-or-db>` for isolated tests; clean up test data. Do not test destructive commands against real data without permission.
+7. Parse the JSON envelope, not human output. Use `--pretty` for human logs and `--human` only for quick looks.
+8. For batch, validate each line's argv and expected effect, ask about any mutation, then run with `--stop-on-error` only if partial completion is acceptable.
 
 ## Examples
 
@@ -231,6 +238,12 @@ Treat these as critical and ask the user before running them, unless the user ha
 printf 'id,name,age\n3,carol,50\n' > /tmp/rows.csv
 ./dient import <connection-id> users --file /tmp/rows.csv
 
+# Inspect and operate the running TUI without tmux
+./dient app state
+./dient app actions
+./dient app do explorer.focusPanel --arg panel=table
+./dient app do shell.navigate --arg screen=settings
+
 # Guards
 ./dient --readonly projects list          # allowed
 ./dient --readonly projects delete <id>   # exit 4 read_only
@@ -250,6 +263,7 @@ printf '%s\n' '{"argv":["projects","list"]}' '{"argv":["rows","insert","<ref>","
 - There is no global `--timeout`; query timeout is the connection's `queryTimeoutMs`. Timeouts exit 6.
 - `--human` does not guarantee table formatting for wrapped objects; use JSON for automation.
 - `export` without `--out` writes raw text to stdout and is not a JSON envelope; batch rejects that and requires `--out <file>`.
+- `app` commands need a running TUI sharing the same `--config` store; a stale or missing session is `not_found` (exit 3). Action argument names/types come from `dient app actions`.
 - `update install` needs a compiled release binary; dev runtime exits 8. `NeedsManual` is exit 0 with an outcome object.
 - Redis/RabbitMQ commands require the matching connection engine; otherwise `unsupported` exit 2. Redis read-only enforces a read command allowlist.
 - The binary on PATH may be stale; rebuild with `bun run build` and use `./dient`, or reinstall after quitting any running TUI.
@@ -258,6 +272,6 @@ printf '%s\n' '{"argv":["projects","list"]}' '{"argv":["rows","insert","<ref>","
 ## Verification
 
 - `bun run typecheck` — currently clean.
-- `bun test test/cli` — 215 tests / 15 files passing in this checkout (run it before reporting a CLI change).
+- `bun test test/cli` — 216 tests / 15 files passing in this checkout (run it before reporting a CLI change).
 - `bun run build` — produces `./dient`.
 - Smoke: `./dient version`, `./dient commands`, `./dient projects list`; for data work use a temporary SQLite config and a disposable database.
