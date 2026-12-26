@@ -95,7 +95,7 @@ function SectionHeading({
   const centered = align === "center"
   return (
     <div className={`${centered ? "mx-auto max-w-200 text-center" : "max-w-160 text-left"}`}>
-      <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/40 px-3 py-1 text-[11px] tracking-[0.16em] text-muted uppercase">
+      <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/40 px-3 py-1 text-[11px] tracking-[0.16em] text-muted">
         <span className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_10px_rgba(158,196,159,0.6)]" />
         {kicker}
       </span>
@@ -130,7 +130,7 @@ function PageIndicator({ current, total }: { current: number; total: number }) {
   }
   return (
     <div
-      className="inline-flex items-center gap-4 px-4 py-2 rounded-[8px] border border-line bg-panel/20 outline outline-pink-50/10 outline-double text-[11px] font-mono tracking-[0.14em] text-faint uppercase"
+      className="inline-flex items-center gap-4 px-4 py-2 rounded-[8px] border border-line bg-panel/20 outline outline-pink-50/10 outline-double text-[11px] font-mono tracking-[0.14em] text-faint"
       style={{ outlineOffset: "3px" }}
     >
       <span className="text-accentdim">{current}</span>
@@ -168,7 +168,7 @@ function FramedHeading({
   if (variant === "split") {
     return (
       <>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line font-mono text-[11px] tracking-[0.14em] text-faint uppercase">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line font-mono text-[11px] tracking-[0.14em] text-faint">
           <span className="flex items-center border-r border-line px-6 py-3.5 max-phone:px-4">
             <PageIndicator current={currentPage} total={totalPages} />
           </span>
@@ -182,7 +182,7 @@ function FramedHeading({
             <div className="relative">{children}</div>
           </div>
           {aside ? (
-            <aside className="relative hidden border-l border-line px-6 py-8 font-mono text-[11px] tracking-[0.14em] text-faint uppercase tablet:flex tablet:flex-col tablet:justify-between">
+            <aside className="relative hidden border-l border-line px-6 py-8 font-mono text-[11px] tracking-[0.14em] text-faint tablet:flex tablet:flex-col tablet:justify-between">
               {aside}
             </aside>
           ) : null}
@@ -194,7 +194,7 @@ function FramedHeading({
   if (variant === "reverse") {
     return (
       <>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line font-mono text-[11px] tracking-[0.14em] text-faint uppercase">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line font-mono text-[11px] tracking-[0.14em] text-faint">
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">{meta}</span>
           <span className="flex items-center justify-center border-x border-line px-3 py-3.5 text-muted">{label}</span>
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">
@@ -212,7 +212,7 @@ function FramedHeading({
 
   return (
     <>
-      <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-3.5 font-mono text-[11px] tracking-[0.14em] text-faint uppercase max-phone:px-4">
+      <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-3.5 font-mono text-[11px] tracking-[0.14em] text-faint max-phone:px-4">
         <span>
           <PageIndicator current={currentPage} total={totalPages} /> · {label}
         </span>
@@ -240,13 +240,22 @@ function Header({ version, stars }: { version: string; stars: string | null }) {
         </a>
 
         <nav className="hidden items-center gap-8 text-[14px] text-muted md:flex" aria-label="Primary">
-          <a className="transition-colors hover:text-paper" href="#showcase">
+          <a
+            className="transition-colors hover:text-paper hover:underline underline-offset-[6px] decoration-accent/70"
+            href="#showcase"
+          >
             Showcase
           </a>
-          <a className="transition-colors hover:text-paper" href="#features">
+          <a
+            className="transition-colors hover:text-paper hover:underline underline-offset-[6px] decoration-accent/70"
+            href="#features"
+          >
             Features
           </a>
-          <a className="transition-colors hover:text-paper" href="#download">
+          <a
+            className="transition-colors hover:text-paper hover:underline underline-offset-[6px] decoration-accent/70"
+            href="#download"
+          >
             Download
           </a>
         </nav>
@@ -366,7 +375,7 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
           </svg>
           <div className="relative p-2.5">
             <div className="relative rounded-[10px] border border-line bg-panel/35 p-2 text-left shadow-[0_8px_24px_rgba(0,0,0,0.2)] backdrop-blur-[2px]">
-              <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-[11px] tracking-[0.14em] text-faint uppercase">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-[11px] tracking-[0.14em] text-faint">
                 <span className="flex items-center gap-2">
                   <span
                     className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_10px_rgba(158,196,159,0.7)]"
@@ -477,7 +486,7 @@ function Features() {
                 }`}
                 key={feature.index}
               >
-                <div className="flex items-center justify-between text-[11px] tracking-[0.14em] text-faint uppercase">
+                <div className="flex items-center justify-between text-[11px] tracking-[0.14em] text-faint">
                   <span className={`inline-flex items-center gap-2 ${TINT[feature.category]}`}>
                     <span className="h-1 w-1 rounded-full bg-current" aria-hidden="true" />
                     {feature.category}
@@ -500,7 +509,7 @@ function Features() {
           </div>
 
           <div className="mt-4 overflow-hidden rounded outline outline-pink-50/10 border border-line bg-panel/20 ring-1 ring-inset ring-[#2c363e]">
-            <div className="border-b border-line px-5 py-3.5 text-[11px] tracking-[0.16em] text-faint uppercase">
+            <div className="border-b border-line px-5 py-3.5 text-[11px] tracking-[0.16em] text-faint">
               also in the box
             </div>
             <div className="grid grid-cols-5 gap-px bg-line/70 max-tablet:grid-cols-3 max-phone:grid-cols-2 max-mini:grid-cols-1">
@@ -556,7 +565,7 @@ function Download({
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
           <div className="mx-auto max-w-200 outline outline-pink-50/10 rounded-md outline-double p-2">
             <div className="overflow-hidden rounded border-b border-line bg-panel/30">
-              <div className="flex items-center gap-2.25 border-b border-line px-5 py-4 text-[11px] tracking-[0.14em] text-muted uppercase max-mini:flex-wrap">
+              <div className="flex items-center gap-2.25 border-b border-line px-5 py-4 text-[11px] tracking-[0.14em] text-muted max-mini:flex-wrap">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     status === "error"
@@ -596,16 +605,16 @@ function Download({
                       <span className="text-[14px] text-paper">
                         {asset.os === "darwin" ? "macOS" : asset.os === "linux" ? "Linux" : "Unknown"}
                       </span>
-                      <span className="text-[11px] tracking-widest text-faint uppercase">
+                      <span className="text-[11px] tracking-widest text-faint">
                         {asset.arch === "unknown" ? "—" : asset.arch}
                       </span>
                       {recommended ? (
-                        <span className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-widest text-accent uppercase max-phone:hidden">
+                        <span className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-widest text-accent max-phone:hidden">
                           your machine
                         </span>
                       ) : (
                         <span
-                          className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-widest text-accent uppercase invisible max-phone:hidden"
+                          className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] tracking-widest text-accent invisible max-phone:hidden"
                           aria-hidden="true"
                         />
                       )}
@@ -627,7 +636,7 @@ function Download({
                 </p>
               ) : null}
 
-              <div className="flex justify-between gap-3 px-5 py-3.5 text-[11px] tracking-widest text-faint uppercase">
+              <div className="flex justify-between gap-3 px-5 py-3.5 text-[11px] tracking-widest text-faint">
                 <span>{status === "ready" ? formatDate(release.publishedAt) : "github releases"}</span>
                 <a className="hover:text-accent" href={RELEASES_URL} target="_blank" rel="noreferrer">
                   all releases ↗
@@ -663,16 +672,16 @@ function Footer({ version }: { version: string }) {
           </div>
 
           <div>
-            <h2 className="mb-4 text-[11px] font-medium tracking-[0.16em] text-faint uppercase">project</h2>
+            <h2 className="mb-4 text-[11px] font-medium tracking-[0.16em] text-faint">project</h2>
             <div className="flex flex-col gap-2.5 text-[12px] text-muted">
-              <a className="transition-colors hover:text-accent" href={REPO_URL} target="_blank" rel="noreferrer">
+              <a className="transition-colors hover:text-accent hover:underline underline-offset-2 decoration-accent/60" href={REPO_URL} target="_blank" rel="noreferrer">
                 github ↗
               </a>
-              <a className="transition-colors hover:text-accent" href={RELEASES_URL} target="_blank" rel="noreferrer">
+              <a className="transition-colors hover:text-accent hover:underline underline-offset-2 decoration-accent/60" href={RELEASES_URL} target="_blank" rel="noreferrer">
                 releases ↗
               </a>
               <a
-                className="transition-colors hover:text-accent"
+                className="transition-colors hover:text-accent hover:underline underline-offset-2 decoration-accent/60"
                 href={`${REPO_URL}/issues`}
                 target="_blank"
                 rel="noreferrer"
@@ -683,20 +692,26 @@ function Footer({ version }: { version: string }) {
           </div>
 
           <div>
-            <h2 className="mb-4 text-[11px] font-medium tracking-[0.16em] text-faint uppercase">install</h2>
+            <h2 className="mb-4 text-[11px] font-medium tracking-[0.16em] text-faint">install</h2>
             <div className="flex flex-col gap-2.5 text-[12px] text-muted">
-              <a className="transition-colors hover:text-accent" href="#download">
+              <a
+                className="transition-colors hover:text-accent hover:underline underline-offset-2 decoration-accent/60"
+                href="#download"
+              >
                 Download
               </a>
               <a
-                className="transition-colors hover:text-accent"
+                className="transition-colors hover:text-accent hover:underline underline-offset-2 decoration-accent/60"
                 href="https://raw.githubusercontent.com/xonoxc/dient/main/install.sh"
                 target="_blank"
                 rel="noreferrer"
               >
                 install.sh ↗
               </a>
-              <a className="transition-colors hover:text-accent" href="#features">
+              <a
+                className="transition-colors hover:text-accent hover:underline underline-offset-2 decoration-accent/60"
+                href="#features"
+              >
                 Features
               </a>
             </div>
@@ -711,7 +726,7 @@ function Footer({ version }: { version: string }) {
 
         <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-6 text-[12px] text-faint max-phone:mt-8">
           <span>© 2026 dient</span>
-          <span className="tracking-[0.08em] uppercase">a database client for the terminal</span>
+          <span className="tracking-[0.08em]">a database client for the terminal</span>
           <a className="text-muted transition-colors hover:text-accent" href="#top">
             back to top ↑
           </a>
@@ -742,7 +757,7 @@ function App() {
                 <div className="flex items-center motion-reduce:flex-wrap" key={copy}>
                   {TICKER.map(item => (
                     <span
-                      className="inline-flex items-center gap-3 px-6 py-2.5 text-[11px] tracking-[0.14em] whitespace-nowrap text-faint uppercase max-phone:px-4"
+                      className="inline-flex items-center gap-3 px-6 py-2.5 text-[11px] tracking-[0.14em] whitespace-nowrap text-faint max-phone:px-4"
                       key={item}
                     >
                       <span className="text-[11px] text-accentdim" aria-hidden="true">

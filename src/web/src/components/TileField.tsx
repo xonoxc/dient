@@ -35,7 +35,7 @@ export function TileField() {
               key={index}
             >
               {glyph ? (
-                <span className="absolute inset-0 flex items-center justify-center font-mono text-[10px] tracking-[0.1em] text-faint/70 uppercase">
+                <span className="absolute inset-0 flex items-center justify-center font-mono text-[10px] tracking-[0.1em] text-faint/70">
                   {glyph}
                 </span>
               ) : (
