@@ -208,22 +208,6 @@
     pointer-events: none;
   }
 
-  /* Double-frame the hero label: thick border, gap, then a fine outer outline. */
-  .hero-badge {
-    outline: 1px solid rgba(158, 196, 159, 0.38);
-    outline-offset: 3px;
-  }
-
-
-  /* Terminal-style backslash hatch for framed labels. */
-  .backslash-pattern {
-    background-image: repeating-linear-gradient(
-      45deg,
-      transparent 0 3px,
-      rgba(158, 196, 159, 0.15) 3px 4px
-    );
-  }
-
   /* Boot intro scanlines + sweeping highlight. */
   .boot-scan::before {
     content: "";

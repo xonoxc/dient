@@ -95,7 +95,7 @@ function SectionHeading({
   const centered = align === "center"
   return (
     <div className={`${centered ? "mx-auto max-w-200 text-center" : "max-w-160 text-left"}`}>
-      <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/40 px-3 py-1 text-[11px] font-sans leading-[1.6] tracking-[0.16em] text-muted">
+      <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/40 px-3 py-1 text-[12px] font-display leading-[1.5] tracking-normal text-muted">
         <span className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_10px_rgba(158,196,159,0.6)]" />
         {kicker}
       </span>
@@ -130,7 +130,7 @@ function PageIndicator({ current, total }: { current: number; total: number }) {
   }
   return (
     <div
-      className="inline-flex items-center gap-4 px-4 py-2 rounded-[8px] border border-line bg-panel/20 outline outline-pink-50/10 outline-double text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-faint"
+      className="inline-flex items-center gap-4 px-4 py-2 rounded-[8px] border border-line bg-panel/20 outline outline-pink-50/10 outline-double text-[12px] font-display leading-[1.5] tracking-normal text-faint"
       style={{ outlineOffset: "3px" }}
     >
       <span className="text-accentdim">{current}</span>
@@ -168,7 +168,7 @@ function FramedHeading({
   if (variant === "split") {
     return (
       <>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-faint">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line text-[12px] font-display leading-[1.5] tracking-normal text-faint">
           <span className="flex items-center border-r border-line px-6 py-3.5 max-phone:px-4">
             <PageIndicator current={currentPage} total={totalPages} />
           </span>
@@ -182,7 +182,7 @@ function FramedHeading({
             <div className="relative">{children}</div>
           </div>
           {aside ? (
-            <aside className="relative hidden border-l border-line px-6 py-8 text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-faint tablet:flex tablet:flex-col tablet:justify-between">
+            <aside className="relative hidden border-l border-line px-6 py-8 text-[12px] font-display leading-[1.5] tracking-normal text-faint tablet:flex tablet:flex-col tablet:justify-between">
               {aside}
             </aside>
           ) : null}
@@ -194,7 +194,7 @@ function FramedHeading({
   if (variant === "reverse") {
     return (
       <>
-        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-faint">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch border-b border-line text-[12px] font-display leading-[1.5] tracking-normal text-faint">
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">{meta}</span>
           <span className="flex items-center justify-center border-x border-line px-3 py-3.5 text-muted">{label}</span>
           <span className="flex items-center px-6 py-3.5 max-phone:px-3">
@@ -212,7 +212,7 @@ function FramedHeading({
 
   return (
     <>
-      <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-3.5 text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-faint max-phone:px-4">
+      <div className="flex items-center justify-between gap-4 border-b border-line px-6 py-3.5 text-[12px] font-display leading-[1.5] tracking-normal text-faint max-phone:px-4">
         <span>
           <PageIndicator current={currentPage} total={totalPages} /> · {label}
         </span>
@@ -234,7 +234,7 @@ function Header({ version, stars }: { version: string; stars: string | null }) {
         <a className="group inline-flex items-center gap-2.5" href="#top" aria-label="dient, back to top">
           <BrandMark />
           <span className="font-pixel text-[17px] font-normal tracking-[-0.01em] text-paper">dient</span>
-          <span className="hidden rounded-full border border-line px-2 py-0.5 text-[11px] font-sans leading-[1.6] tracking-widest text-gold sm:inline">
+          <span className="hidden rounded-full border border-line px-2 py-0.5 text-[12px] font-display leading-[1.5] tracking-normal text-gold sm:inline">
             {version}
           </span>
         </a>
@@ -293,23 +293,11 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
       </div>
 
       <div className="relative z-10 mx-auto w-[min(1120px,calc(100%-var(--gutter)*2))] pt-44 pb-0 text-center max-phone:pt-34">
-        <span className="hero-badge relative inline-flex overflow-hidden rounded-[7px] border-2 border-linebright/80 bg-panel/50 text-[12px] text-muted shadow-[0_0_0_1px_rgba(0,0,0,0.35)] backdrop-blur-sm">
-          <span className="backslash-pattern pointer-events-none absolute inset-0" aria-hidden="true" />
-          <span className="relative z-10 inline-flex items-center gap-2 px-3.5 py-1.5">
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_12px_rgba(158,196,159,0.75)]"
-              aria-hidden="true"
-            />
-            database client for the terminal
-            <span className="text-faint" aria-hidden="true">
-              ·
-            </span>
-            <span className="text-accent">agent native</span>
-            <span className="text-faint" aria-hidden="true">
-              ·
-            </span>
-            <span className="text-gold">{version}</span>
-          </span>
+        <span className="inline-flex items-center gap-2 rounded-full border border-linebright/70 bg-panel/65 px-3.5 py-1.5 text-[12px] font-display leading-[1.5] text-muted">
+          <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+          <span>terminal database</span>
+          <span className="text-faint" aria-hidden="true">·</span>
+          <span className="text-accent">agent-native</span>
         </span>
 
         <h1
@@ -373,7 +361,7 @@ function Hero({ version, stars }: { version: string; stars: string | null }) {
           </svg>
           <div className="relative p-2.5">
             <div className="relative rounded-[10px] border border-line bg-panel/35 p-2 text-left shadow-[0_8px_24px_rgba(0,0,0,0.2)] backdrop-blur-[2px]">
-              <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-faint">
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12px] font-display leading-[1.5] tracking-normal text-faint">
                 <span className="flex items-center gap-2">
                   <span
                     className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_10px_rgba(158,196,159,0.7)]"
@@ -484,7 +472,7 @@ function Features() {
                 }`}
                 key={feature.index}
               >
-                <div className="flex items-center justify-between text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-faint">
+                <div className="flex items-center justify-between text-[12px] font-display leading-[1.5] tracking-normal text-faint">
                   <span className={`inline-flex items-center gap-2 ${TINT[feature.category]}`}>
                     <span className="h-1 w-1 rounded-full bg-current" aria-hidden="true" />
                     {feature.category}
@@ -502,12 +490,12 @@ function Features() {
             ))}
           </div>
 
-          <div className="col-span-full mt-1 flex justify-center text-[11px] font-sans leading-[1.6] tracking-[0.35em] text-faint" aria-hidden="true">
+          <div className="col-span-full mt-1 flex justify-center text-[12px] font-display leading-[1.5] tracking-[0.35em] text-faint" aria-hidden="true">
             | _ |
           </div>
 
           <div className="mt-4 overflow-hidden rounded outline outline-pink-50/10 border border-line bg-panel/20 ring-1 ring-inset ring-[#2c363e]">
-            <div className="border-b border-line px-5 py-3.5 text-[11px] font-sans leading-[1.6] tracking-[0.16em] text-faint">
+            <div className="border-b border-line px-5 py-3.5 text-[12px] font-display leading-[1.5] tracking-normal text-faint">
               also in the box
             </div>
             <div className="grid grid-cols-5 gap-px bg-line/70 max-tablet:grid-cols-3 max-phone:grid-cols-2 max-mini:grid-cols-1">
@@ -563,7 +551,7 @@ function Download({
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
           <div className="mx-auto max-w-200 outline outline-pink-50/10 rounded-md outline-double p-2">
             <div className="overflow-hidden rounded border-b border-line bg-panel/30">
-              <div className="flex items-center gap-2.25 border-b border-line px-5 py-4 text-[11px] font-sans leading-[1.6] tracking-[0.14em] text-muted max-mini:flex-wrap">
+              <div className="flex items-center gap-2.25 border-b border-line px-5 py-4 text-[12px] font-display leading-[1.5] tracking-normal text-muted max-mini:flex-wrap">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     status === "error"
@@ -603,16 +591,16 @@ function Download({
                       <span className="text-[14px] text-paper">
                         {asset.os === "darwin" ? "macOS" : asset.os === "linux" ? "Linux" : "Unknown"}
                       </span>
-                      <span className="text-[11px] font-sans leading-[1.6] tracking-widest text-faint">
+                      <span className="text-[12px] font-display leading-[1.5] tracking-normal text-faint">
                         {asset.arch === "unknown" ? "—" : asset.arch}
                       </span>
                       {recommended ? (
-                        <span className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] font-sans leading-[1.6] tracking-widest text-accent max-phone:hidden">
+                        <span className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[12px] font-display leading-[1.5] tracking-normal text-accent max-phone:hidden">
                           your machine
                         </span>
                       ) : (
                         <span
-                          className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[11px] font-sans leading-[1.6] tracking-widest text-accent invisible max-phone:hidden"
+                          className="justify-self-start rounded-full border border-accentdim px-2 py-0.5 text-[12px] font-display leading-[1.5] tracking-normal text-accent invisible max-phone:hidden"
                           aria-hidden="true"
                         />
                       )}
@@ -634,7 +622,7 @@ function Download({
                 </p>
               ) : null}
 
-              <div className="flex justify-between gap-3 px-5 py-3.5 text-[11px] font-sans leading-[1.6] tracking-widest text-faint">
+              <div className="flex justify-between gap-3 px-5 py-3.5 text-[12px] font-display leading-[1.5] tracking-normal text-faint">
                 <span>{status === "ready" ? formatDate(release.publishedAt) : "github releases"}</span>
                 <a className="hover:text-accent" href={RELEASES_URL} target="_blank" rel="noreferrer">
                   all releases ↗
@@ -660,7 +648,7 @@ function Footer({ version }: { version: string }) {
             <a className="inline-flex items-center gap-2.5" href="#top">
               <BrandMark />
               <span className="font-pixel text-[16px] font-normal tracking-[-0.01em] text-paper">dient</span>
-              <span className="rounded-full border border-line px-2 py-0.5 text-[11px] font-sans leading-[1.6] tracking-widest text-gold">
+              <span className="rounded-full border border-line px-2 py-0.5 text-[12px] font-display leading-[1.5] tracking-normal text-gold">
                 {version}
               </span>
             </a>
@@ -755,7 +743,7 @@ function App() {
                 <div className="flex items-center motion-reduce:flex-wrap" key={copy}>
                   {TICKER.map(item => (
                     <span
-                      className="inline-flex items-center gap-3 px-6 py-2.5 text-[11px] font-sans leading-[1.6] tracking-[0.14em] whitespace-nowrap text-faint max-phone:px-4"
+                      className="inline-flex items-center gap-3 px-6 py-2.5 text-[12px] font-display leading-[1.5] tracking-normal whitespace-nowrap text-faint max-phone:px-4"
                       key={item}
                     >
                       <span className="text-[11px] text-accentdim" aria-hidden="true">
