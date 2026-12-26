@@ -1,8 +1,8 @@
 /**
- * Floating "dynamic island" for agent CLI query activity. It is a compact,
- * outlined capsule centered at the top of the explorer. Only the status (and
- * result count) live here; the full statement stays in the bottom toast and
- * the query grid, so the island never stretches into a wide bar.
+ * Quiet one-row status chip for agent CLI/app-control activity, pinned to the
+ * top of the explorer. No border and a subtle surface keep it reading as UI
+ * chrome rather than a notification; the full statement stays in the toast
+ * and the query grid.
  */
 import { useEffect, useState } from "react"
 import { useTerminalDimensions } from "@opentui/react"
@@ -11,8 +11,8 @@ import type { AgentActivity } from "@/explorer/use-explorer"
 
 /** A smooth braille spinner that stays one cell wide in every terminal font. */
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
-/** Border (2 cells) plus horizontal padding (2 cells each side) inside the pill. */
-const PILL_CHROME = 6
+/** Horizontal padding inside the one-row chip. */
+const CHIP_PADDING_X = 1
 
 /** Fit the label into the terminal when it is impossibly narrow. */
 const fit = (text: string, room: number): string => {
@@ -42,7 +42,10 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
       : activity.phase === "done"
         ? "Agent done"
         : "Agent failed"
-  const label = activity.action ? `${baseLabel} · ${activity.action}` : baseLabel
+  /* Drop the "explorer." prefix from app-control action names so the chip
+     stays narrow and reads as a status rather than a path. */
+  const action = activity.action?.replace(/^explorer\./, "")
+  const label = activity.action ? `${baseLabel} · ${action}` : baseLabel
 
   const detail =
     activity.phase === "done"
@@ -50,15 +53,14 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
         ? `${activity.rowCount} ${activity.rowCount === 1 ? "row" : "rows"}`
         : "complete"
       : ""
-  const prefix = `${icon} ${label}`
   const separator = detail ? " · " : ""
-  const room = Math.max(0, width - 2 - PILL_CHROME - (separator.length + detail.length))
-  const shownPrefix = fit(prefix, room)
+  const room = Math.max(0, width - 2 - CHIP_PADDING_X * 2 - (separator.length + detail.length))
+  const shownLabel = fit(label, Math.max(0, room - 2))
   const shownDetail = detail
-    ? fit(detail, Math.max(0, width - 2 - PILL_CHROME - shownPrefix.length - separator.length))
+    ? fit(detail, Math.max(0, width - 2 - CHIP_PADDING_X * 2 - 2 - shownLabel.length - separator.length))
     : ""
-  const contentWidth = shownPrefix.length + (shownDetail ? separator.length + shownDetail.length : 0)
-  const panelWidth = contentWidth + PILL_CHROME
+  const contentWidth = 2 + shownLabel.length + (shownDetail ? separator.length + shownDetail.length : 0)
+  const chipWidth = contentWidth + CHIP_PADDING_X * 2
 
   return (
     <box
@@ -66,23 +68,21 @@ export function AgentActivityBanner({ activity }: { activity: AgentActivity }) {
       top={-1}
       left={0}
       right={0}
-      height={3}
+      height={1}
       flexDirection="column"
       alignItems="center"
     >
       <box
-        height={3}
-        width={panelWidth}
-        border
-        borderStyle="rounded"
-        borderColor={tone}
-        backgroundColor={c.bg}
-        paddingX={2}
+        height={1}
+        width={chipWidth}
+        paddingX={CHIP_PADDING_X}
+        backgroundColor={c.bgSurface}
         flexDirection="row"
         alignItems="center"
         overflow="hidden"
       >
-        <text fg={tone}>{shownPrefix}</text>
+        <text fg={tone}>{icon}</text>
+        <text fg={c.textMuted}>{` ${shownLabel}`}</text>
         {shownDetail ? <text fg={c.textMuted}>{`${separator}${shownDetail}`}</text> : null}
       </box>
     </box>
