@@ -129,7 +129,10 @@ function PageIndicator({ current, total }: { current: number; total: number }) {
     )
   }
   return (
-    <div className="inline-flex items-center gap-4 px-4 py-2 rounded-[8px] border border-line bg-panel/20 outline outline-pink-50/10 outline-double text-[11px] font-mono tracking-[0.14em] text-faint uppercase">
+    <div
+      className="inline-flex items-center gap-4 px-4 py-2 rounded-[8px] border border-line bg-panel/20 outline outline-pink-50/10 outline-double text-[11px] font-mono tracking-[0.14em] text-faint uppercase"
+      style={{ outlineOffset: "3px" }}
+    >
       <span className="text-accentdim">{current}</span>
       <span className="text-faint">·</span>
       <span className="text-accentdim">{total}</span>
