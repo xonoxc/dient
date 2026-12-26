@@ -409,7 +409,7 @@ function Showcase() {
         </FramedHeading>
 
         <div className="relative p-6 max-phone:p-4">
-          <div className="mb-4 flex w-fit justify-center gap-2 rounded outline-2 outline-pink-50/20 outline-double p-1 mx-auto">
+          <div className="mb-4 flex w-fit justify-center gap-2 rounded outline-2 outline-pink-50/10 outline-double p-1 mx-auto">
             {(["human", "clanker"] as const).map(t => (
               <button
                 key={t}
