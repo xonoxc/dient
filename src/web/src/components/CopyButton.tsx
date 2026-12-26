@@ -42,7 +42,7 @@ export function CopyButton({ text, label = "copy" }: CopyButtonProps) {
   return (
     <button
       type="button"
-      className={`flex-none rounded-surface border px-2 py-[5px] font-[inherit] text-[11px] leading-[1.6] tracking-[0.1em] transition-colors duration-150 ${stateClasses}`}
+      className={`flex-none rounded-surface border px-2 py-[5px] font-[inherit] text-[11px] font-sans leading-[1.6] tracking-[0.1em] transition-colors duration-150 ${stateClasses}`}
       onClick={copy}
       aria-live="polite"
     >
