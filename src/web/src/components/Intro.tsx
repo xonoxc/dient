@@ -107,7 +107,7 @@ export function Intro() {
             <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
             <i className="block h-[7px] w-[7px] rounded-full border border-linebright" />
           </span>
-          <span className="text-[11px] font-pixel tracking-[0.14em] text-faint">dient — boot</span>
+          <span className="text-[11px] tracking-[0.14em] text-faint">dient — boot</span>
           <span className="ml-auto text-[11px] text-gold">keyboard first</span>
         </div>
 
@@ -138,7 +138,7 @@ export function Intro() {
           <span className="block h-full w-full origin-left animate-bootfill rounded-full bg-accent" />
         </div>
 
-        <div className="mt-3 flex justify-between gap-4 text-[11px] font-pixel tracking-[0.12em] text-faint max-mini:flex-col max-mini:gap-1">
+        <div className="mt-3 flex justify-between gap-4 text-[11px] tracking-[0.12em] text-faint max-mini:flex-col max-mini:gap-1">
           <span>dient — database client for the terminal</span>
           <span className="text-gold">press any key</span>
         </div>
