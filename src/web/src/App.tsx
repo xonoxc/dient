@@ -447,24 +447,28 @@ function Showcase() {
         </FramedHeading>
 
         <div className="relative p-6 max-phone:p-4">
-          <div className="mb-4 flex w-fit justify-center gap-2 rounded outline-2 outline-pink-50/10 outline-double p-2 mx-auto">
-            {(["human", "clanker"] as const).map(t => (
-              <button
-                key={t}
-                className={`inline-flex items-center gap-1.5 rounded px-4 py-2 text-[12px] font-display leading-[1.5] tracking-normal transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-1px_0_rgba(0,0,0,0.3)] ${
-                  tab === t
-                    ? "bg-accent/15 text-accent shadow-[inset_0_2px_4px_rgba(0,0,0,0.4),inset_0_0_0_1px_var(--color-accent)] outline outline-accent/30 outline-double"
-                    : "bg-[#0e1419] text-muted hover:text-paper shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-1px_0_rgba(0,0,0,0.3)]"
-                }`}
-                onClick={() => setTab(t)}
-                type="button"
-              >
-                {t === "human" ? <UserIcon className="h-3.5 w-3.5" /> : <BotIcon className="h-3.5 w-3.5" />}
-                <span>{t === "human" ? "human" : "clanker"}</span>
-              </button>
-            ))}
+          <div className="flex items-center justify-center gap-6 max-w-xl mx-auto">
+            <div className="w-10 h-24 rounded border border-line bg-panel/20" aria-hidden="true" />
+            <div className="flex gap-3 rounded-xl border border-line bg-panel/15 p-1">
+              {(["human", "clanker"] as const).map(t => (
+                <button
+                  key={t}
+                  className={`flex items-center gap-2 rounded-lg px-6 py-3 text-[12px] font-display leading-[1.5] tracking-normal transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.04),inset_0_-1px_0_rgba(0,0,0,0.3)] ${
+                    tab === t
+                      ? "bg-accent/20 text-accent shadow-[inset_0_2px_4px_rgba(0,0,0,0.4),inset_0_0_0_1px_var(--color-accent)] outline outline-accent/30 outline-double"
+                      : "bg-transparent text-muted hover:text-paper hover:bg-panel/25"
+                  }`}
+                  onClick={() => setTab(t)}
+                  type="button"
+                >
+                  {t === "human" ? <UserIcon className="h-3.5 w-3.5" /> : <BotIcon className="h-3.5 w-3.5" />}
+                  <span>{t === "human" ? "human" : "clanker"}</span>
+                </button>
+              ))}
+            </div>
+            <div className="w-10 h-24 rounded border border-line bg-panel/20" aria-hidden="true" />
           </div>
-          <figure className="relative m-0">
+          <figure className="relative m-0 mt-8">
             <div className="relative overflow-hidden rounded outline outline-pink-50/10 border-line bg-[#12181d] p-2">
               <video
                 key={tab}
