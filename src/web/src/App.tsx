@@ -54,12 +54,12 @@ const TINT: Record<Feature["category"], string> = {
 
 function BrandMark() {
   return (
-    <span
-      className="flex h-8 w-8 flex-none items-center justify-center rounded-[9px] border border-accentdim/60 bg-accent/10 text-[15px] leading-none text-accent"
+    <img
+      src="/logo.svg"
+      alt="dient"
+      className="h-8 w-8 flex-none rounded-[9px] border border-accentdim/60 bg-accent/10"
       aria-hidden="true"
-    >
-      ▚
-    </span>
+    />
   )
 }
 
