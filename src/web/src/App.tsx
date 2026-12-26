@@ -30,6 +30,15 @@ const TICKER = [
   "automate boring",
 ] as const
 
+const SKILL_ACTIONS = [
+  { title: "Navigate", detail: "Find tables and connections" },
+  { title: "Edit data", detail: "Insert, update, and delete rows" },
+  { title: "Export", detail: "Write CSV, TSV, JSON, or INSERT" },
+  { title: "Query", detail: "Run SQL and inspect results" },
+  { title: "Browse services", detail: "Explore Redis keys and RabbitMQ" },
+  { title: "Control the TUI", detail: "Run actions in the live dient app" },
+] as const
+
 const TINT: Record<Feature["category"], string> = {
   navigate: "text-accent",
   inspect: "text-teal",
@@ -640,7 +649,7 @@ function Skills() {
   return (
     <section className="relative overflow-hidden border-b border-line" id="skills" aria-labelledby="skills-title">
       <div className="wrap-x border-x border-line">
-        <FramedHeading index="05 / 06" label="skills" meta="agent · automation · json" variant="split" seed={6}>
+        <FramedHeading index="05 / 06" label="skills" meta="agent · automation · json" variant="center" seed={6}>
           <SectionHeading
             kicker="agent skills"
             title={
@@ -653,32 +662,56 @@ function Skills() {
         </FramedHeading>
 
         <div className="px-6 py-10 max-phone:px-4 max-phone:py-8">
-          <div className="grid grid-cols-2 gap-6 max-tablet:grid-cols-1 max-phone:grid-cols-1">
-            <article className="rounded border border-line bg-panel/25 p-6">
-              <h3 className="mt-8 text-[17px] font-semibold tracking-tight text-paper">dient CLI usage skill</h3>
-              <p className="mt-2.5 text-[13px] leading-[1.8] text-muted">
-                A curated agent skill for the headless dient CLI. Covers every command group, exit codes, confirmation guards, and the recommended agent workflow so your agent can safely inspect and mutate data without tmux or key injection.
-              </p>
-              <a
-                className="mt-5 inline-flex items-center gap-2 text-[13px] font-medium text-accent hover:text-accentsoft"
-                href="https://github.com/xonoxc/dient/blob/main/docs/dient-usage-skill.md"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open skill file ↗
-              </a>
+          <div className="grid grid-cols-[0.95fr_1.05fr] gap-3 max-tablet:grid-cols-1">
+            <article className="overflow-hidden rounded border border-line bg-panel/25">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3 text-[12px] font-display leading-[1.5] text-faint">
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                  skill file
+                </span>
+                <span>markdown · agent-ready</span>
+              </div>
+              <div className="p-5">
+                <div className="text-[11px] font-display leading-[1.5] text-accentdim">docs / agent instructions</div>
+                <h3 className="mt-2 break-all font-mono text-[15px] font-medium leading-[1.5] text-paper">
+                  dient-usage-skill.md
+                </h3>
+                <p className="mt-3 max-w-[58ch] text-[13px] leading-[1.8] text-muted">
+                  A curated skill for the headless dient CLI. It covers command groups, exit codes, confirmation guards,
+                  and a safe workflow for inspecting and changing data without tmux or key injection.
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
+                  <span className="text-[12px] font-display leading-[1.5] text-faint">commands · guards · workflow</span>
+                  <a
+                    className="inline-flex items-center gap-2 border border-accentdim/70 px-3 py-2 text-[12px] font-display leading-[1.5] text-accent transition-colors hover:border-accent hover:bg-accent/5 hover:text-accentsoft"
+                    href="https://github.com/xonoxc/dient/blob/main/docs/dient-usage-skill.md"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    open skill file <span aria-hidden="true">↗</span>
+                  </a>
+                </div>
+              </div>
             </article>
 
-            <article className="rounded border border-line bg-panel/25 p-6">
-              <h3 className="mt-8 text-[17px] font-semibold tracking-tight text-paper">What your agent can do</h3>
-              <ul className="mt-4 space-y-2 text-[13px] leading-[1.8] text-muted">
-                <li>Fuzzy-find tables and connections</li>
-                <li>Edit rows, insert, update, delete</li>
-                <li>Export CSV/TSV/JSON/insert</li>
-                <li>Run SQL and read query results</li>
-                <li>Browse Redis keyspace and RabbitMQ</li>
-                <li>Control the live TUI via `dient app do`</li>
-              </ul>
+            <article className="overflow-hidden rounded border border-line bg-panel/25">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3 text-[12px] font-display leading-[1.5] text-faint">
+                <h3 className="font-display text-paper">agent capabilities</h3>
+                <span>06 actions</span>
+              </div>
+              <ol className="divide-y divide-line/80 px-5">
+                {SKILL_ACTIONS.map((action, index) => (
+                  <li className="grid grid-cols-[32px_1fr] items-start gap-3 py-3" key={action.title}>
+                    <span className="pt-0.5 font-display text-[11px] leading-[1.5] tabular-nums text-accentdim">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      <span className="text-[13px] font-medium text-paper">{action.title}</span>
+                      <span className="text-[13px] leading-[1.6] text-muted">{action.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </article>
           </div>
         </div>
